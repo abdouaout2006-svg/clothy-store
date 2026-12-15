@@ -33,9 +33,9 @@ export default function AdminPage() {
       setErr("");
       setLoggedIn(true);
       setOrders(await res.json());
-    } else if (res.status !== 401) {
+    } else {
       const d = await res.json().catch(() => ({}));
-      setErr(d.error || "خطأ في الاتصال بقاعدة البيانات");
+      if (res.status !== 401) setErr(d.error || "خطأ في الاتصال بقاعدة البيانات");
     }
   }
 
@@ -83,6 +83,7 @@ export default function AdminPage() {
       <form onSubmit={login} className="max-w-sm mx-auto mt-20 bg-white p-6 border space-y-3">
         <h1 className="font-bold text-center">دخول لوحة الإدارة</h1>
         <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="كلمة المرور" className="w-full border px-3 py-2 text-xs" />
+        {err && <p className="text-red-600 text-xs text-center">{err}</p>}
         <button type="submit" className="w-full bg-black text-white py-2 text-xs font-bold">دخول</button>
       </form>
     );
