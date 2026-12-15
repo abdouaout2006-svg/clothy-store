@@ -16,6 +16,8 @@ type Product = {
 
 export default function StorePage() {
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<string[]>(["تراك سوت", "هوديز", "أطقم"]);
+  const [bgUrl, setBgUrl] = useState("");
   const [category, setCategory] = useState("الكل");
   const [selected, setSelected] = useState<Product | null>(null);
   const [activeImg, setActiveImg] = useState(0);
@@ -31,8 +33,12 @@ export default function StorePage() {
   const [orderDone, setOrderDone] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/products").then(r => r.json()).then(d => {
+    fetch("/api/products", { cache: "no-store" }).then(r => r.json()).then(d => {
       if (Array.isArray(d)) setProducts(d);
+    }).catch(() => {});
+    fetch("/api/config", { cache: "no-store" }).then(r => r.json()).then(c => {
+      if (Array.isArray(c?.categories)) setCategories(c.categories);
+      if (typeof c?.bgUrl === "string") setBgUrl(c.bgUrl);
     }).catch(() => {});
   }, []);
 
@@ -76,16 +82,22 @@ export default function StorePage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-[#111111]">
+    <div className={`min-h-screen flex flex-col text-[#111111] relative ${bgUrl ? "bg-transparent" : "bg-white"}`}>
+      {bgUrl && (
+        <>
+          <div className="fixed inset-0 -z-20 bg-cover bg-center bg-no-repeat" style={{ backgroundImage: `url(${bgUrl})` }} />
+          <div className="fixed inset-0 -z-10 bg-black/25" />
+        </>
+      )}
       <div className="bg-[#111111] text-white text-[11px] py-1.5 text-center tracking-[0.12em]">
         التوصيل متوفر لـ 58 ولاية • الدفع عند الاستلام
       </div>
 
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-neutral-100">
+      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-neutral-200/70">
         <div className="max-w-[1400px] mx-auto px-4 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-4">
           <span className="font-semibold text-sm sm:text-base tracking-[0.26em] uppercase">CLOTHY STORE</span>
           <nav className="flex items-center gap-4 sm:gap-7 text-xs overflow-x-auto">
-            {["الكل", "تراك سوت", "هوديز", "أطقم"].map(c => (
+            {["الكل", ...categories].map(c => (
               <button key={c} onClick={() => setCategory(c)}
                 className={`pb-0.5 whitespace-nowrap transition-colors ${category === c ? "font-bold text-black border-b border-black" : "font-medium text-neutral-500 hover:text-black"}`}>
                 {c}
@@ -97,11 +109,11 @@ export default function StorePage() {
 
       <main className="max-w-[1400px] mx-auto w-full px-3 sm:px-8 py-10 flex-1">
         {filtered.length === 0 ? (
-          <div className="text-center py-24 text-xs text-neutral-400">لا توجد منتجات حالياً.</div>
+          <div className={`text-center py-24 text-xs ${bgUrl ? "bg-white/85 backdrop-blur-sm max-w-sm mx-auto px-6 py-10 text-neutral-700" : "text-neutral-400"}`}>لا توجد منتجات حالياً.</div>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 gap-x-2.5 sm:gap-x-5 gap-y-8 sm:gap-y-12">
             {filtered.map(p => (
-              <div key={p.id} onClick={() => openProduct(p)} className="cursor-pointer group">
+              <div key={p.id} onClick={() => openProduct(p)} className={`cursor-pointer group ${bgUrl ? "bg-white/92 backdrop-blur-sm p-2 shadow-sm" : ""}`}>
                 <div className="relative aspect-[3/4] bg-[#f4f4f2] overflow-hidden mb-2.5">
                   {p.images?.[0] && <img src={p.images[0]} alt={p.name} className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-700 ease-out" />}
                   {!p.in_stock && <span className="absolute top-2.5 right-2.5 bg-black/80 text-white text-[10px] font-semibold px-2 py-0.5">نفد</span>}
@@ -116,7 +128,7 @@ export default function StorePage() {
         )}
       </main>
 
-      <footer className="border-t border-neutral-100 py-8 text-center text-[11px] text-neutral-400">
+      <footer className={`border-t border-neutral-200/70 py-8 text-center text-[11px] ${bgUrl ? "bg-white/90 backdrop-blur-md text-neutral-600" : "text-neutral-400"}`}>
         <div className="font-semibold text-xs tracking-[0.26em] text-neutral-900 mb-1">CLOTHY STORE</div>
         التوصيل لجميع الولايات • الدفع عند الاستلام
       </footer>
