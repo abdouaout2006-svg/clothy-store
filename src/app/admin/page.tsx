@@ -20,6 +20,7 @@ type Order = {
 export default function AdminPage() {
   const [loggedIn, setLoggedIn] = useState(false);
   const [password, setPassword] = useState("");
+  const [err, setErr] = useState("");
   const [orders, setOrders] = useState<Order[]>([]);
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
@@ -29,8 +30,12 @@ export default function AdminPage() {
   async function loadOrders() {
     const res = await fetch("/api/orders");
     if (res.ok) {
+      setErr("");
       setLoggedIn(true);
       setOrders(await res.json());
+    } else if (res.status !== 401) {
+      const d = await res.json().catch(() => ({}));
+      setErr(d.error || "خطأ في الاتصال بقاعدة البيانات");
     }
   }
 
@@ -43,7 +48,11 @@ export default function AdminPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ password })
     });
-    if (res.ok) loadOrders();
+    if (res.ok) {
+      await loadOrders();
+    } else {
+      setErr("كلمة المرور غير صحيحة");
+    }
   }
 
   async function updateStatus(id: string, status: string) {

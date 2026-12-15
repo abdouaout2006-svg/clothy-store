@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 const COOKIE_NAME = "cs_admin_session";
 
 function sign(value: string) {
-  const secret = process.env.ADMIN_SESSION_SECRET || "dev-secret";
+  const secret = (process.env.ADMIN_SESSION_SECRET || "dev-secret").trim();
   return crypto.createHmac("sha256", secret).update(value).digest("hex");
 }
 
