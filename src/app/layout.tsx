@@ -1,15 +1,40 @@
 import type { Metadata } from "next";
+import { Cairo, Cormorant_Garamond, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 
+const cairo = Cairo({
+  subsets: ["arabic", "latin"],
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-cairo"
+});
+
+const cormorant = Cormorant_Garamond({
+  subsets: ["latin"],
+  weight: ["600", "700"],
+  variable: "--font-serif-lux"
+});
+
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
+  variable: "--font-sans-lux"
+});
+
 export const metadata: Metadata = {
-  title: "CLOTHY STORE — ملابس عصرية | الدفع عند الاستلام",
-  description: "Comfort, style & everyday value — التوصيل لجميع الولايات"
+  title: "CLOTHY STORE — الفخامة العصرية | التوصيل لـ 58 ولاية",
+  description: "تشكيلة حصرية بتصاميم عصرية وجودة عالية — الدفع عند الاستلام لجميع ولايات الجزائر"
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ar" dir="rtl">
-      <body className="bg-[#fafafa] text-[#111111] min-h-screen antialiased">{children}</body>
+    <html
+      lang="ar"
+      dir="rtl"
+      className={`${cairo.variable} ${cormorant.variable} ${jakarta.variable}`}
+    >
+      <body className="bg-[#0B0B0D] text-[#F4EFE6] min-h-screen antialiased font-[family-name:var(--font-cairo)] selection:bg-[#C9A96E]/30 selection:text-[#F4EFE6]">
+        {children}
+      </body>
     </html>
   );
 }
