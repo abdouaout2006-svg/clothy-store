@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabasePublic, supabaseAdmin } from "@/lib/supabase";
 import { isAdminAuthenticated } from "@/lib/auth";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   const { data, error } = await supabasePublic
     .from("products")
@@ -22,7 +24,7 @@ export async function POST(req: NextRequest) {
       name: body.name,
       category: body.category,
       price: body.price,
-      description: body.description,
+      description: body.description || "",
       sizes: body.sizes,
       colors: body.colors,
       images: body.images,
@@ -38,11 +40,16 @@ export async function PATCH(req: NextRequest) {
   if (!(await isAdminAuthenticated())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const { id, in_stock } = await req.json();
+  const body = await req.json();
+  const patch: Record<string, unknown> = {};
+  if (typeof body.in_stock === "boolean") patch.in_stock = body.in_stock;
+  if (Array.isArray(body.sizes)) patch.sizes = body.sizes;
+  if (Array.isArray(body.images)) patch.images = body.images;
+
   const { data, error } = await supabaseAdmin
     .from("products")
-    .update({ in_stock })
-    .eq("id", id)
+    .update(patch)
+    .eq("id", body.id)
     .select()
     .single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

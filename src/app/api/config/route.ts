@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { isAdminAuthenticated } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
-const DEFAULT_CFG = { categories: ["تراك سوت", "هوديز", "أطقم"], bgUrl: "" };
+const DEFAULT_CFG = { categories: ["تراك سوت", "هوديز", "أطقم"] };
 
 export async function GET() {
   try {
@@ -13,8 +13,7 @@ export async function GET() {
     if (error || !data) return NextResponse.json(DEFAULT_CFG);
     const parsed = JSON.parse(await data.text());
     return NextResponse.json({
-      categories: Array.isArray(parsed.categories) ? parsed.categories : DEFAULT_CFG.categories,
-      bgUrl: typeof parsed.bgUrl === "string" ? parsed.bgUrl : ""
+      categories: Array.isArray(parsed.categories) ? parsed.categories : DEFAULT_CFG.categories
     });
   } catch {
     return NextResponse.json(DEFAULT_CFG);
@@ -27,8 +26,7 @@ export async function POST(req: NextRequest) {
   }
   const body = await req.json();
   const cfg = {
-    categories: Array.isArray(body.categories) ? body.categories : DEFAULT_CFG.categories,
-    bgUrl: typeof body.bgUrl === "string" ? body.bgUrl : ""
+    categories: Array.isArray(body.categories) ? body.categories : DEFAULT_CFG.categories
   };
   const { error } = await supabaseAdmin.storage
     .from("product-images")
