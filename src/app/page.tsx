@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { WILAYAS } from "@/lib/wilayas";
+import { LANGUAGES, Lang, TRANSLATIONS } from "@/lib/i18n";
 
 interface Product {
   id: string;
@@ -16,28 +17,15 @@ interface Product {
 
 interface SiteConfig {
   categories: string[];
-  hero_image: string;
-  hero_eyebrow: string;
-  hero_title: string;
-  hero_subtitle: string;
-  hero_cta: string;
-  marquee_text: string;
 }
 
-const DEFAULT_CFG: SiteConfig = {
-  categories: ["تراك سوت", "هوديز", "أطقم"],
-  hero_image: "",
-  hero_eyebrow: "DROP 01 • WINTER COLLECTION",
-  hero_title: "فخامة التفاصيل في كل قطعة",
-  hero_subtitle: "تشكيلة حصرية بتصاميم عصرية وجودة عالية — التوصيل لـ 58 ولاية والدفع عند الاستلام",
-  hero_cta: "تسوق التشكيلة",
-  marquee_text: "توصيل لـ 58 ولاية  •  الدفع عند الاستلام  •  جودة مضمونة  •  CLOTHY STORE"
-};
-
 export default function HomePage() {
+  const [lang, setLang] = useState<Lang>("ar");
+  const [langOpen, setLangOpen] = useState(false);
+
   const [products, setProducts] = useState<Product[]>([]);
-  const [cfg, setCfg] = useState<SiteConfig>(DEFAULT_CFG);
-  const [cat, setCat] = useState("الكل");
+  const [categories, setCategories] = useState<string[]>(["تراك سوت", "هوديز", "أطقم"]);
+  const [cat, setCat] = useState("ALL");
   const [selected, setSelected] = useState<Product | null>(null);
   const [imgIdx, setImgIdx] = useState(0);
   const [touchX, setTouchX] = useState<number | null>(null);
@@ -55,18 +43,31 @@ export default function HomePage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    const saved = typeof window !== "undefined" ? localStorage.getItem("clothy_lang") : null;
+    if (saved && LANGUAGES.some((l) => l.code === saved)) {
+      setLang(saved as Lang);
+    }
     Promise.all([
       fetch("/api/products").then((r) => r.json()).catch(() => []),
-      fetch("/api/config").then((r) => r.json()).catch(() => DEFAULT_CFG)
-    ]).then(([prods, c]) => {
+      fetch("/api/config").then((r) => r.json()).catch(() => ({ categories: ["تراك سوت", "هوديز", "أطقم"] }))
+    ]).then(([prods, c]: [Product[], SiteConfig]) => {
       if (Array.isArray(prods)) setProducts(prods);
-      if (c && Array.isArray(c.categories)) setCfg({ ...DEFAULT_CFG, ...c });
+      if (c && Array.isArray(c.categories) && c.categories.length) setCategories(c.categories);
       setLoading(false);
     });
   }, []);
 
-  const cats = ["الكل", ...cfg.categories];
-  const filtered = cat === "الكل" ? products : products.filter((p) => p.category === cat);
+  const t = TRANSLATIONS[lang];
+  const curLangObj = LANGUAGES.find((l) => l.code === lang) || LANGUAGES[0];
+  const isRtl = curLangObj.dir === "rtl";
+
+  function chooseLang(code: Lang) {
+    setLang(code);
+    setLangOpen(false);
+    if (typeof window !== "undefined") localStorage.setItem("clothy_lang", code);
+  }
+
+  const filtered = cat === "ALL" ? products : products.filter((p) => p.category === cat);
 
   function openProduct(p: Product) {
     setSelected(p);
@@ -81,8 +82,8 @@ export default function HomePage() {
   async function submitOrder(e: React.FormEvent) {
     e.preventDefault();
     if (!selected || !selected.in_stock) return;
-    if (!size) return setError("يرجى اختيار مقاس متوفر");
-    if (!name.trim() || !phone.trim() || !commune.trim()) return setError("يرجى ملء جميع البيانات المطلوبة");
+    if (!size) return setError(t.errSize);
+    if (!name.trim() || !phone.trim() || !commune.trim()) return setError(t.errFields);
     setError("");
     setSubmitting(true);
     try {
@@ -106,10 +107,10 @@ export default function HomePage() {
         })
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "تعذر إرسال الطلب");
+      if (!res.ok) throw new Error(data.error || "Error");
       setOrderDone({ code: data.order_code, total });
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "حدث خطأ غير متوقع");
+      setError(err instanceof Error ? err.message : "Error");
     } finally {
       setSubmitting(false);
     }
@@ -118,87 +119,132 @@ export default function HomePage() {
   const imgs = selected?.images?.length ? selected.images : [];
 
   return (
-    <div className="min-h-screen bg-[#0B0B0D] text-[#F4EFE6]">
-      {/* Top Luxury Marquee */}
-      <div className="bg-[#121216] border-b border-[#C9A96E]/15 overflow-hidden py-2">
+    <div dir={curLangObj.dir} className="min-h-screen bg-[#0B0B0D] text-[#F4EFE6]">
+      {/* Global Luxury Marquee */}
+      <div className="bg-[#121216] border-b border-[#C9A96E]/15 overflow-hidden py-2" dir="ltr">
         <div className="animate-marquee text-[11px] font-medium tracking-wider text-[#C9A96E]/90 whitespace-nowrap">
-          <span className="mx-6">{cfg.marquee_text}</span>
-          <span className="mx-6">{cfg.marquee_text}</span>
-          <span className="mx-6">{cfg.marquee_text}</span>
-          <span className="mx-6">{cfg.marquee_text}</span>
+          <span className="mx-7">{t.marquee}</span>
+          <span className="mx-7">{t.marquee}</span>
+          <span className="mx-7">{t.marquee}</span>
+          <span className="mx-7">{t.marquee}</span>
         </div>
       </div>
 
-      {/* Sticky Glass Header — Centered Bold Luxury Lockup */}
+      {/* Sticky Glass Header with Top-Right Language Switcher */}
       <header className="sticky top-0 z-30 backdrop-blur-xl bg-[#0B0B0D]/85 border-b border-[#C9A96E]/20">
-        <div className="max-w-5xl mx-auto px-4 py-3.5 grid grid-cols-3 items-center">
+        <div className="max-w-5xl mx-auto px-4 py-3 grid grid-cols-3 items-center">
+          {/* Left slot */}
           <div className="flex items-center">
             <span className="text-[10px] tracking-[0.22em] text-[#C9A96E]/75 font-bold uppercase font-[family-name:var(--font-sans-lux)] hidden sm:inline">
               EST. 2026
             </span>
           </div>
-          <a href="#" className="flex items-center justify-center gap-2.5 whitespace-nowrap">
-            <img src="/logo.webp" alt="CLOTHY" className="w-9 h-9 object-contain drop-shadow-[0_0_14px_rgba(201,169,110,0.45)]" />
-            <div className="text-right leading-none">
-              <span className="block text-base sm:text-xl font-extrabold tracking-[0.2em] text-[#F4EFE6] uppercase font-[family-name:var(--font-sans-lux)]">
-                CLOTHY STORE
-              </span>
-              <span className="block text-[9px] tracking-[0.32em] text-[#C9A96E] font-bold uppercase mt-1 font-[family-name:var(--font-sans-lux)]">
-                LUXURY STREETWEAR
-              </span>
-            </div>
+
+          {/* Centered Bold Brand */}
+          <a href="#" className="flex items-center justify-center gap-2 whitespace-nowrap" dir="ltr">
+            <img
+              src="/logo.webp"
+              alt="C"
+              className="w-8 h-8 object-contain drop-shadow-[0_0_12px_rgba(201,169,110,0.45)]"
+            />
+            <span className="text-sm sm:text-lg font-extrabold tracking-[0.2em] text-[#F4EFE6] uppercase font-[family-name:var(--font-sans-lux)]">
+              CLOTHY STORE
+            </span>
           </a>
-          <div className="flex justify-end">
-            <a
-              href="#collection"
-              className="hidden sm:inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full border border-[#C9A96E]/40 text-xs font-bold text-[#C9A96E] hover:bg-[#C9A96E] hover:text-[#0B0B0D] transition"
+
+          {/* Top-Right Language Switcher Box */}
+          <div className="relative flex justify-end">
+            <button
+              type="button"
+              onClick={() => setLangOpen((o) => !o)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#141418] border border-[#C9A96E]/35 text-[11px] font-bold text-[#C9A96E] hover:bg-[#C9A96E]/15 transition font-[family-name:var(--font-sans-lux)]"
             >
-              التشكيلة
-            </a>
+              <span aria-hidden="true">🌐</span>
+              <span>{curLangObj.short}</span>
+              <span className="text-[9px] opacity-75">▾</span>
+            </button>
+
+            {langOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setLangOpen(false)} />
+                <div
+                  className={`absolute top-11 ${
+                    isRtl ? "left-0" : "right-0"
+                  } z-50 w-44 rounded-2xl bg-[#141418]/95 backdrop-blur-xl border border-[#C9A96E]/30 shadow-2xl p-1.5 space-y-0.5`}
+                >
+                  {LANGUAGES.map((item) => (
+                    <button
+                      key={item.code}
+                      type="button"
+                      onClick={() => chooseLang(item.code)}
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition ${
+                        lang === item.code
+                          ? "bg-[#C9A96E] text-[#0B0B0D] font-bold"
+                          : "text-[#F4EFE6]/80 hover:bg-white/5"
+                      }`}
+                    >
+                      <span>{item.label}</span>
+                      <span className="text-[10px] opacity-70 font-[family-name:var(--font-sans-lux)]">
+                        {item.short}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </div>
       </header>
 
-      {/* Editorial Hero Banner */}
-      <section className="relative min-h-[66vh] sm:min-h-[76vh] flex items-end overflow-hidden border-b border-white/5">
-        {cfg.hero_image ? (
-          <>
-            <img
-              src={cfg.hero_image}
-              alt="CLOTHY STORE"
-              className="absolute inset-0 w-full h-full object-cover object-center scale-[1.02]"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0B0B0D] via-[#0B0B0D]/55 to-[#0B0B0D]/25" />
-          </>
-        ) : (
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(201,169,110,0.16),_rgba(11,11,13,1)_68%)]">
-            <img
-              src="/logo.webp"
-              alt=""
-              aria-hidden="true"
-              className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 sm:w-80 opacity-[0.07] pointer-events-none select-none"
-            />
-          </div>
-        )}
+      {/* Pure Typographic & Animated [C]LOTHY STORE Hero (No Hero Photo) */}
+      <section className="relative min-h-[58vh] sm:min-h-[64vh] flex items-center justify-center overflow-hidden border-b border-white/5 px-5 py-16">
+        {/* Radial Luxury Glow */}
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_rgba(201,169,110,0.14)_0%,_rgba(11,11,13,1)_70%)] pointer-events-none" />
 
-        <div className="relative z-10 max-w-5xl mx-auto w-full px-5 pb-12 pt-24 animate-fade-up">
-          <span className="inline-block px-3.5 py-1 rounded-full bg-[#C9A96E]/15 border border-[#C9A96E]/35 text-[10px] sm:text-[11px] tracking-[0.2em] text-[#C9A96E] uppercase font-[family-name:var(--font-sans-lux)] mb-4">
-            {cfg.hero_eyebrow}
-          </span>
-          <h1 className="text-3xl sm:text-5xl font-bold leading-tight text-[#F4EFE6] max-w-xl">
-            {cfg.hero_title}
-          </h1>
-          <p className="mt-3 text-sm sm:text-base text-[#F4EFE6]/70 max-w-md leading-relaxed">
-            {cfg.hero_subtitle}
-          </p>
-          <div className="mt-6 flex items-center gap-3">
-            <a
-              href="#collection"
-              className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-sm font-bold shadow-[0_10px_30px_rgba(201,169,110,0.28)] hover:bg-[#d8ba82] active:scale-[0.98] transition"
-            >
-              {cfg.hero_cta}
-              <span aria-hidden="true">↓</span>
-            </a>
+        {/* Subtle Faint Watermark Logo in Background */}
+        <img
+          src="/logo.webp"
+          alt=""
+          aria-hidden="true"
+          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-72 sm:w-96 opacity-[0.045] pointer-events-none select-none"
+        />
+
+        <div className="relative z-10 max-w-4xl mx-auto text-center space-y-6">
+          {/* Animated [C]LOTHY STORE Swoosh Lockup */}
+          <div className="space-y-2" dir="ltr">
+            <div className="animate-swoosh-left flex items-center justify-center">
+              <img
+                src="/logo.webp"
+                alt="C"
+                className="w-12 h-12 sm:w-16 sm:h-16 object-contain -mr-1 sm:-mr-1.5 drop-shadow-[0_0_24px_rgba(201,169,110,0.5)]"
+              />
+              <span className="text-4xl sm:text-6xl font-extrabold tracking-[0.18em] text-[#F4EFE6] uppercase font-[family-name:var(--font-sans-lux)]">
+                LOTHY
+              </span>
+            </div>
+            <div className="animate-swoosh-right">
+              <span className="inline-block text-xs sm:text-sm font-bold tracking-[0.52em] text-[#C9A96E] uppercase font-[family-name:var(--font-sans-lux)]">
+                STORE
+              </span>
+            </div>
+          </div>
+
+          <div className="animate-appear-void space-y-3 pt-2">
+            <h1 className="text-2xl sm:text-4xl font-bold text-[#F4EFE6]/95 leading-snug">
+              {t.heroTitle}
+            </h1>
+            <p className="text-xs sm:text-sm text-[#F4EFE6]/60 max-w-md mx-auto leading-relaxed">
+              {t.heroSubtitle}
+            </p>
+            <div className="pt-3">
+              <a
+                href="#collection"
+                className="inline-flex items-center gap-2.5 px-8 py-3.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs sm:text-sm font-bold tracking-wide shadow-[0_12px_32px_rgba(201,169,110,0.28)] hover:bg-[#d8ba82] active:scale-[0.98] transition"
+              >
+                <span>{t.heroCta}</span>
+                <span aria-hidden="true">↓</span>
+              </a>
+            </div>
           </div>
         </div>
       </section>
@@ -208,7 +254,17 @@ export default function HomePage() {
         {/* Category Pills */}
         <div className="flex items-center justify-between gap-3 mb-6">
           <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-            {cats.map((c) => (
+            <button
+              onClick={() => setCat("ALL")}
+              className={`px-5 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all duration-300 ${
+                cat === "ALL"
+                  ? "bg-[#C9A96E] text-[#0B0B0D] shadow-[0_0_20px_rgba(201,169,110,0.25)]"
+                  : "bg-[#141418] text-[#F4EFE6]/70 border border-white/10 hover:border-[#C9A96E]/40"
+              }`}
+            >
+              {t.all}
+            </button>
+            {categories.map((c) => (
               <button
                 key={c}
                 onClick={() => setCat(c)}
@@ -223,7 +279,7 @@ export default function HomePage() {
             ))}
           </div>
           <span className="text-[11px] text-[#F4EFE6]/40 whitespace-nowrap font-[family-name:var(--font-sans-lux)]">
-            {filtered.length} PIECES
+            {filtered.length} {t.pieces}
           </span>
         </div>
 
@@ -241,7 +297,7 @@ export default function HomePage() {
         ) : filtered.length === 0 ? (
           <div className="text-center py-20 rounded-3xl border border-white/5 bg-[#121216]/60">
             <img src="/logo.webp" alt="" className="w-12 h-12 mx-auto opacity-30 mb-3" />
-            <p className="text-sm text-[#F4EFE6]/50">لا توجد قطع في هذا القسم حالياً</p>
+            <p className="text-sm text-[#F4EFE6]/50">{t.emptyCat}</p>
           </div>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 gap-x-3.5 gap-y-8">
@@ -251,7 +307,7 @@ export default function HomePage() {
                 <button
                   key={p.id}
                   onClick={() => openProduct(p)}
-                  className={`group text-right focus:outline-none animate-fade-up ${
+                  className={`group text-start focus:outline-none animate-fade-up ${
                     isFeatured ? "col-span-2 md:col-span-1" : "col-span-1"
                   }`}
                 >
@@ -270,15 +326,15 @@ export default function HomePage() {
                       />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-white/20 text-xs">
-                        لا توجد صورة
+                        {t.noImage}
                       </div>
                     )}
 
                     <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent opacity-60 group-hover:opacity-40 transition" />
 
                     {isFeatured && p.in_stock && (
-                      <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-[#0B0B0D]/75 backdrop-blur-md border border-[#C9A96E]/35 text-[9px] tracking-[0.18em] text-[#C9A96E] uppercase font-[family-name:var(--font-sans-lux)]">
-                        FEATURED
+                      <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-[#0B0B0D]/75 backdrop-blur-md border border-[#C9A96E]/35 text-[9px] tracking-[0.16em] text-[#C9A96E] uppercase font-[family-name:var(--font-sans-lux)]">
+                        {t.featured}
                       </span>
                     )}
 
@@ -300,7 +356,7 @@ export default function HomePage() {
                       {p.name}
                     </h2>
                     <p className="text-sm font-bold text-[#C9A96E] whitespace-nowrap font-[family-name:var(--font-sans-lux)]">
-                      {p.price.toLocaleString()} <span className="text-[11px] font-normal">دج</span>
+                      {p.price.toLocaleString()} <span className="text-[11px] font-normal">{t.currency}</span>
                     </p>
                   </div>
                 </button>
@@ -309,15 +365,15 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Algerian Trust Strip */}
+        {/* Trust Strip */}
         <section className="mt-14 grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="rounded-2xl bg-[#121216] border border-white/5 p-4 flex items-center gap-3.5">
             <span className="w-10 h-10 rounded-full bg-[#C9A96E]/10 border border-[#C9A96E]/25 flex items-center justify-center text-[#C9A96E] text-sm font-bold shrink-0">
               58
             </span>
             <div>
-              <p className="text-xs font-bold text-[#F4EFE6]">توصيل لكل الولايات</p>
-              <p className="text-[11px] text-[#F4EFE6]/55 mt-0.5">للمنزل أو لمكتب التوصيل السريع</p>
+              <p className="text-xs font-bold text-[#F4EFE6]">{t.trust1Title}</p>
+              <p className="text-[11px] text-[#F4EFE6]/55 mt-0.5">{t.trust1Sub}</p>
             </div>
           </div>
           <div className="rounded-2xl bg-[#121216] border border-white/5 p-4 flex items-center gap-3.5">
@@ -325,8 +381,8 @@ export default function HomePage() {
               ✓
             </span>
             <div>
-              <p className="text-xs font-bold text-[#F4EFE6]">الدفع عند الاستلام</p>
-              <p className="text-[11px] text-[#F4EFE6]/55 mt-0.5">اطلب بكل ثقة بدون دفع مسبق</p>
+              <p className="text-xs font-bold text-[#F4EFE6]">{t.trust2Title}</p>
+              <p className="text-[11px] text-[#F4EFE6]/55 mt-0.5">{t.trust2Sub}</p>
             </div>
           </div>
           <div className="rounded-2xl bg-[#121216] border border-white/5 p-4 flex items-center gap-3.5">
@@ -334,8 +390,8 @@ export default function HomePage() {
               ★
             </span>
             <div>
-              <p className="text-xs font-bold text-[#F4EFE6]">جودة وتغليف فاخر</p>
-              <p className="text-[11px] text-[#F4EFE6]/55 mt-0.5">مراجعة دقيقة لكل قطعة قبل الشحن</p>
+              <p className="text-xs font-bold text-[#F4EFE6]">{t.trust3Title}</p>
+              <p className="text-[11px] text-[#F4EFE6]/55 mt-0.5">{t.trust3Sub}</p>
             </div>
           </div>
         </section>
@@ -344,12 +400,10 @@ export default function HomePage() {
       {/* Luxury Footer */}
       <footer className="border-t border-[#C9A96E]/15 py-9 text-center">
         <img src="/logo.webp" alt="CLOTHY" className="w-8 h-8 mx-auto opacity-85 mb-2.5" />
-        <p className="text-xs tracking-[0.22em] text-[#C9A96E] uppercase font-[family-name:var(--font-serif-lux)]">
+        <p className="text-xs tracking-[0.22em] text-[#C9A96E] uppercase font-bold font-[family-name:var(--font-sans-lux)]">
           CLOTHY STORE
         </p>
-        <p className="text-[11px] text-[#F4EFE6]/45 mt-1">
-          الجزائر — التوصيل لجميع الولايات
-        </p>
+        <p className="text-[11px] text-[#F4EFE6]/45 mt-1">{t.footerSub}</p>
       </footer>
 
       {/* Zara-Inspired Product Drawer & Gallery */}
@@ -377,7 +431,7 @@ export default function HomePage() {
               {imgs[imgIdx] ? (
                 <img src={imgs[imgIdx]} alt={selected.name} className="w-full h-full object-cover" />
               ) : (
-                <div className="w-full h-full flex items-center justify-center text-white/30">لا توجد صورة</div>
+                <div className="w-full h-full flex items-center justify-center text-white/30">{t.noImage}</div>
               )}
 
               <button
@@ -425,7 +479,6 @@ export default function HomePage() {
               )}
             </div>
 
-            {/* Thumbnail strip */}
             {imgs.length > 1 && (
               <div className="flex gap-2 px-5 pt-3 overflow-x-auto no-scrollbar">
                 {imgs.map((src, i) => (
@@ -452,7 +505,7 @@ export default function HomePage() {
                   <h2 className="text-xl font-bold text-[#F4EFE6] mt-0.5">{selected.name}</h2>
                 </div>
                 <span className="text-lg font-bold text-[#C9A96E] whitespace-nowrap font-[family-name:var(--font-sans-lux)]">
-                  {selected.price.toLocaleString()} دج
+                  {selected.price.toLocaleString()} {t.currency}
                 </span>
               </div>
 
@@ -462,29 +515,28 @@ export default function HomePage() {
 
               {!selected.in_stock ? (
                 <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 text-center">
-                  <p className="text-sm font-bold text-red-400">نفدت الكمية بالكامل — SOLD OUT</p>
+                  <p className="text-sm font-bold text-red-400">{t.soldOutMsg}</p>
                 </div>
               ) : orderDone ? (
                 <div className="p-5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-center space-y-2">
-                  <div className="text-emerald-400 text-lg font-bold">تم تأكيد طلبك بنجاح!</div>
+                  <div className="text-emerald-400 text-lg font-bold">{t.orderSuccess}</div>
                   <p className="text-sm text-[#F4EFE6]/80">
-                    رقم الطلب: <span className="font-bold text-[#C9A96E]">{orderDone.code}</span>
+                    {t.orderCode}: <span className="font-bold text-[#C9A96E]">{orderDone.code}</span>
                   </p>
                   <p className="text-xs text-[#F4EFE6]/55">
-                    المجموع عند الاستلام: {orderDone.total.toLocaleString()} دج — سنتصل بك قريباً للتأكيد.
+                    {t.totalCod}: {orderDone.total.toLocaleString()} {t.currency}
                   </p>
                   <button
                     onClick={() => setSelected(null)}
                     className="mt-2 px-6 py-2.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold"
                   >
-                    العودة للمتجر
+                    {t.backToStore}
                   </button>
                 </div>
               ) : (
                 <form onSubmit={submitOrder} className="space-y-4">
-                  {/* Sizes with red slash "/" for out-of-stock */}
                   <div>
-                    <label className="block text-xs text-[#F4EFE6]/65 mb-2">اختر المقاس</label>
+                    <label className="block text-xs text-[#F4EFE6]/65 mb-2">{t.chooseSize}</label>
                     <div className="flex flex-wrap gap-2">
                       {(selected.sizes || []).map((raw) => {
                         const isOut = raw.startsWith("!");
@@ -519,9 +571,8 @@ export default function HomePage() {
                     </div>
                   </div>
 
-                  {/* Quantity */}
                   <div className="flex items-center justify-between bg-[#1A1A20] border border-white/10 rounded-xl px-4 py-2.5">
-                    <span className="text-xs text-[#F4EFE6]/70">الكمية</span>
+                    <span className="text-xs text-[#F4EFE6]/70">{t.qty}</span>
                     <div className="flex items-center gap-4">
                       <button
                         type="button"
@@ -541,18 +592,17 @@ export default function HomePage() {
                     </div>
                   </div>
 
-                  {/* Customer details */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <input
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="الاسم واللقب"
+                      placeholder={t.fullName}
                       className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-3 text-sm text-[#F4EFE6] placeholder:text-white/35 focus:border-[#C9A96E] outline-none"
                     />
                     <input
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="رقم الهاتف (05 / 06 / 07)"
+                      placeholder={t.phone}
                       type="tel"
                       className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-3 text-sm text-[#F4EFE6] placeholder:text-white/35 focus:border-[#C9A96E] outline-none"
                     />
@@ -573,7 +623,7 @@ export default function HomePage() {
                     <input
                       value={commune}
                       onChange={(e) => setCommune(e.target.value)}
-                      placeholder="البلدية / العنوان"
+                      placeholder={t.commune}
                       className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-3 text-sm text-[#F4EFE6] placeholder:text-white/35 focus:border-[#C9A96E] outline-none"
                     />
                   </div>
@@ -588,7 +638,7 @@ export default function HomePage() {
                           : "border-white/10 text-white/60"
                       }`}
                     >
-                      توصيل للمنزل
+                      {t.homeDelivery}
                     </button>
                     <button
                       type="button"
@@ -599,7 +649,7 @@ export default function HomePage() {
                           : "border-white/10 text-white/60"
                       }`}
                     >
-                      مكتب التوصيل (Stop Desk)
+                      {t.deskDelivery}
                     </button>
                   </div>
 
@@ -611,8 +661,8 @@ export default function HomePage() {
                     className="w-full py-3.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] font-bold text-sm shadow-[0_8px_28px_rgba(201,169,110,0.3)] hover:bg-[#d8ba82] transition disabled:opacity-50"
                   >
                     {submitting
-                      ? "جاري تأكيد الطلب..."
-                      : `تأكيد الطلب — ${(selected.price * qty).toLocaleString()} دج`}
+                      ? t.submitting
+                      : `${t.confirmOrder} — ${(selected.price * qty).toLocaleString()} ${t.currency}`}
                   </button>
                 </form>
               )}
