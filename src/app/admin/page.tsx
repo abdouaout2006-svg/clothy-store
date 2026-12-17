@@ -38,7 +38,15 @@ interface ParsedOrderMeta {
   discAmt?: number;
   note?: string;
   receipt?: string;
+  locationNote?: string;
+  updatedAt?: string;
   items?: { id: string; name: string; size: string; qty: number; price: number }[];
+}
+
+interface VipSubscriber {
+  email: string;
+  lang: string;
+  created_at: string;
 }
 
 interface WilayaRate {
@@ -60,6 +68,14 @@ interface FinanceConfig {
   extra_expenses: number;
   product_costs: Record<string, number>;
 }
+
+const ORDER_STATUSES: { key: string; label: string; badge: string }[] = [
+  { key: "pending", label: "قيد الانتظار", badge: "bg-amber-500/15 text-amber-300 border-amber-500/30" },
+  { key: "confirmed", label: "تم التأكيد", badge: "bg-sky-500/15 text-sky-300 border-sky-500/30" },
+  { key: "shipped", label: "قيد الشحن", badge: "bg-purple-500/15 text-purple-300 border-purple-500/30" },
+  { key: "delivered", label: "تم التوصيل", badge: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" },
+  { key: "cancelled", label: "ملغى", badge: "bg-red-500/15 text-red-300 border-red-500/30" }
+];
 
 function buildDefaultRates(): Record<string, WilayaRate> {
   const rates: Record<string, WilayaRate> = {};
@@ -91,7 +107,7 @@ function parseOrderMeta(raw?: string): ParsedOrderMeta | null {
   }
 }
 
-type Tab = "orders" | "products" | "analytics" | "storefront" | "settings";
+type Tab = "orders" | "products" | "analytics" | "vip" | "storefront" | "settings";
 
 export default function AdminPage() {
   const [authed, setAuthed] = useState(false);
@@ -102,6 +118,10 @@ export default function AdminPage() {
 
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [vipList, setVipList] = useState<VipSubscriber[]>([]);
+  const [locationDrafts, setLocationDrafts] = useState<Record<string, string>>({});
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
+
   const [cfg, setCfg] = useState<SiteConfig>(DEFAULT_CFG);
   const [finance, setFinance] = useState<FinanceConfig>(DEFAULT_FINANCE);
   const [searchQ, setSearchQ] = useState("");
@@ -131,11 +151,12 @@ export default function AdminPage() {
   }
 
   async function loadAll() {
-    const [oRes, pRes, cRes, fRes] = await Promise.all([
+    const [oRes, pRes, cRes, fRes, vRes] = await Promise.all([
       fetch("/api/orders"),
       fetch("/api/products"),
       fetch("/api/config"),
-      fetch("/api/finance")
+      fetch("/api/finance"),
+      fetch("/api/vip")
     ]);
     if (oRes.status === 401) {
       setAuthed(false);
@@ -144,7 +165,16 @@ export default function AdminPage() {
     }
     setAuthed(true);
     setChecking(false);
-    if (oRes.ok) setOrders(await oRes.json());
+    if (oRes.ok) {
+      const list: Order[] = await oRes.json();
+      setOrders(list);
+      const drafts: Record<string, string> = {};
+      for (const ord of list) {
+        const m = parseOrderMeta(ord.color);
+        drafts[ord.id] = m?.locationNote || "";
+      }
+      setLocationDrafts(drafts);
+    }
     if (pRes.ok) setProducts(await pRes.json());
     if (cRes.ok) {
       const c = await cRes.json();
@@ -155,6 +185,10 @@ export default function AdminPage() {
     if (fRes.ok) {
       const f = await fRes.json();
       setFinance({ ...DEFAULT_FINANCE, ...f });
+    }
+    if (vRes.ok) {
+      const v = await vRes.json();
+      if (Array.isArray(v)) setVipList(v);
     }
   }
 
@@ -229,6 +263,28 @@ export default function AdminPage() {
       notify("تم حفظ بيانات الأرباح ✓");
     }
     setSavingFin(false);
+  }
+
+  async function updateOrderTracking(order: Order, nextStatus?: string) {
+    setUpdatingOrderId(order.id);
+    try {
+      const res = await fetch("/api/orders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: order.id,
+          status: nextStatus || order.status,
+          locationNote: locationDrafts[order.id] ?? ""
+        })
+      });
+      if (res.ok) {
+        const updated: Order = await res.json();
+        setOrders((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+        notify("تم تحديث حالة ومكان الطلب ✓");
+      }
+    } finally {
+      setUpdatingOrderId(null);
+    }
   }
 
   async function addProduct(e: React.FormEvent) {
@@ -322,10 +378,22 @@ export default function AdminPage() {
   function waLink(phoneRaw: string, order: Order) {
     let digits = phoneRaw.replace(/\D/g, "");
     if (digits.startsWith("0")) digits = "213" + digits.slice(1);
-    const msg = encodeURIComponent(
-      `مرحباً ${order.customer_name}، معك فريق CLOTHY STORE لتأكيد طلبك #${order.order_code} (${order.product_name} - ${order.size}).`
-    );
-    return `https://wa.me/${digits}?text=${msg}`;
+    const stObj = ORDER_STATUSES.find((s) => s.key === order.status) || ORDER_STATUSES[0];
+    const loc = (locationDrafts[order.id] || "").trim();
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "https://clothy-store-kappa.vercel.app";
+    const trackUrl = `${origin}/track?code=${encodeURIComponent(order.order_code)}`;
+
+    const lines = [
+      `مرحباً ${order.customer_name}، معك فريق CLOTHY STORE 🖤`,
+      `كود طلبك: *${order.order_code}*`,
+      `حالة الطلب الآن: *${stObj.label}*`,
+      loc ? `موقع الشحنة: ${loc}` : "",
+      `تتبع طلبك مباشرة من هنا:`,
+      trackUrl
+    ].filter(Boolean);
+
+    return `https://wa.me/${digits}?text=${encodeURIComponent(lines.join("\n"))}`;
   }
 
   if (checking) {
@@ -369,14 +437,15 @@ export default function AdminPage() {
     );
   }
 
-  const totalSales = orders.reduce((acc, o) => acc + (Number(o.total_price) || 0), 0);
-  const totalShippingCollected = orders.reduce((acc, o) => acc + (Number(o.shipping_fee) || 0), 0);
+  const activeOrders = orders.filter((o) => o.status !== "cancelled");
+  const totalSales = activeOrders.reduce((acc, o) => acc + (Number(o.total_price) || 0), 0);
+  const totalShippingCollected = activeOrders.reduce((acc, o) => acc + (Number(o.shipping_fee) || 0), 0);
 
   // Compute COGS & Best Selling Products
   const salesMap: Record<string, { name: string; qty: number; revenue: number }> = {};
   let totalGoodsCost = 0;
 
-  for (const o of orders) {
+  for (const o of activeOrders) {
     const meta = parseOrderMeta(o.color);
     if (meta?.items && meta.items.length > 0) {
       for (const it of meta.items) {
@@ -441,12 +510,13 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* 5 Clean Tabs */}
+        {/* 6 Clean Tabs */}
         <div className="max-w-5xl mx-auto px-4 pb-3 flex gap-2 overflow-x-auto no-scrollbar">
           {[
             { id: "orders", label: `الطلبات (${orders.length})` },
             { id: "products", label: `المنتجات (${products.length})` },
             { id: "analytics", label: "الأرباح والتحليلات" },
+            { id: "vip", label: `عملاء VIP (${vipList.length})` },
             { id: "storefront", label: "الأقسام" },
             { id: "settings", label: "التوصيل والدفع" }
           ].map((t) => (
@@ -489,18 +559,22 @@ export default function AdminPage() {
                 لا توجد طلبات بعد
               </p>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-3.5">
                 {orders.map((o) => {
                   const meta = parseOrderMeta(o.color);
+                  const stObj = ORDER_STATUSES.find((s) => s.key === o.status) || ORDER_STATUSES[0];
                   return (
                     <div
                       key={o.id}
-                      className="bg-[#121216] border border-white/10 rounded-2xl p-4 space-y-2.5"
+                      className="bg-[#121216] border border-white/10 rounded-2xl p-4 space-y-3"
                     >
-                      <div className="flex justify-between items-center text-xs">
+                      <div className="flex flex-wrap justify-between items-center gap-2 text-xs">
                         <div className="flex items-center gap-2">
                           <span className="font-bold text-[#C9A96E] font-[family-name:var(--font-sans-lux)]">
                             #{o.order_code}
+                          </span>
+                          <span className={`px-2.5 py-0.5 rounded-full border text-[10px] font-bold ${stObj.badge}`}>
+                            {stObj.label}
                           </span>
                           {meta?.pay === "epay" && (
                             <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
@@ -556,10 +630,52 @@ export default function AdminPage() {
                         </a>
                       )}
 
+                      {/* Status Selector Pills */}
+                      <div className="space-y-2 pt-1 border-t border-white/5">
+                        <p className="text-[11px] text-white/50">حالة الطلب:</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {ORDER_STATUSES.map((s) => (
+                            <button
+                              key={s.key}
+                              type="button"
+                              disabled={updatingOrderId === o.id}
+                              onClick={() => updateOrderTracking(o, s.key)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                                o.status === s.key
+                                  ? "bg-[#C9A96E] text-[#0B0B0D] border-[#C9A96E]"
+                                  : "bg-[#1A1A20] text-white/65 border-white/10 hover:border-[#C9A96E]/40"
+                              }`}
+                            >
+                              {s.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Shipment Location Note Input */}
+                        <div className="flex gap-2 pt-1">
+                          <input
+                            value={locationDrafts[o.id] ?? ""}
+                            onChange={(e) =>
+                              setLocationDrafts((prev) => ({ ...prev, [o.id]: e.target.value }))
+                            }
+                            placeholder="اكتب مكان الشحنة الحالي للزبون (مثال: وصلت لمكتب البليدة)..."
+                            className="flex-1 rounded-xl bg-[#1A1A20] border border-white/10 px-3 py-2 text-xs text-[#F4EFE6] placeholder:text-white/35 focus:border-[#C9A96E] outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={updatingOrderId === o.id}
+                            onClick={() => updateOrderTracking(o)}
+                            className="px-3.5 py-2 rounded-xl bg-[#C9A96E]/20 border border-[#C9A96E]/40 text-[#C9A96E] text-xs font-bold shrink-0"
+                          >
+                            {updatingOrderId === o.id ? "..." : "حفظ المكان"}
+                          </button>
+                        </div>
+                      </div>
+
                       <div className="flex gap-2 pt-1">
                         <a
                           href={`tel:${o.phone}`}
-                          className="flex-1 text-center py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-medium"
+                          className="flex-1 text-center py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs font-medium"
                         >
                           اتصال ({o.phone})
                         </a>
@@ -567,9 +683,9 @@ export default function AdminPage() {
                           href={waLink(o.phone, o)}
                           target="_blank"
                           rel="noreferrer"
-                          className="flex-1 text-center py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold"
+                          className="flex-1 text-center py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold"
                         >
-                          واتساب تأكيد
+                          واتساب (الكود + رابط التتبع)
                         </a>
                       </div>
                     </div>
@@ -792,7 +908,7 @@ export default function AdminPage() {
 
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div className="rounded-2xl bg-[#1A1A20] p-3.5">
-                  <p className="text-white/55">إجمالي المبيعات</p>
+                  <p className="text-white/55">إجمالي المبيعات (بدون الملغاة)</p>
                   <p className="text-lg font-bold text-[#F4EFE6] mt-1">{totalSales.toLocaleString()} دج</p>
                 </div>
                 <div className="rounded-2xl bg-[#1A1A20] p-3.5">
@@ -872,7 +988,53 @@ export default function AdminPage() {
           </section>
         )}
 
-        {/* TAB 4: CATEGORIES ONLY (HERO BANNER REMOVED) */}
+        {/* TAB 4: VIP SUBSCRIBERS */}
+        {tab === "vip" && (
+          <section className="bg-[#121216] border border-[#C9A96E]/20 rounded-3xl p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-[#C9A96E]">قائمة عملاء VIP ({vipList.length})</h2>
+                <p className="text-[11px] text-white/50 mt-0.5">
+                  الزبائن الذين سجلوا بريدهم الإلكتروني لاستقبال جديد المتجر
+                </p>
+              </div>
+              {vipList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(vipList.map((v) => v.email).join(", "));
+                    notify("تم نسخ جميع الإيميلات ✓");
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-[#C9A96E]/20 border border-[#C9A96E]/40 text-[#C9A96E] text-xs font-bold"
+                >
+                  نسخ الكل
+                </button>
+              )}
+            </div>
+
+            {vipList.length === 0 ? (
+              <p className="text-xs text-white/45 text-center py-8">لا يوجد مشتركون بعد</p>
+            ) : (
+              <div className="space-y-2 max-h-96 overflow-y-auto">
+                {vipList.map((v) => (
+                  <div
+                    key={v.email}
+                    className="flex items-center justify-between bg-[#1A1A20] rounded-xl px-3.5 py-2.5 text-xs"
+                  >
+                    <span className="font-bold text-[#F4EFE6]" dir="ltr">
+                      {v.email}
+                    </span>
+                    <span className="text-white/45">
+                      {new Date(v.created_at).toLocaleDateString("ar-DZ")}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* TAB 5: CATEGORIES */}
         {tab === "storefront" && (
           <section className="bg-[#121216] border border-[#C9A96E]/20 rounded-3xl p-5 space-y-3">
             <h2 className="text-sm font-bold text-[#C9A96E]">أقسام المتجر (بأي لغة)</h2>
@@ -906,7 +1068,7 @@ export default function AdminPage() {
           </section>
         )}
 
-        {/* TAB 5: DELIVERY & ELECTRONIC PAYMENT */}
+        {/* TAB 6: DELIVERY & ELECTRONIC PAYMENT */}
         {tab === "settings" && (
           <section className="space-y-4">
             {/* Free Shipping & E-Pay */}

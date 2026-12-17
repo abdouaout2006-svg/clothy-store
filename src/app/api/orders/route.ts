@@ -60,6 +60,8 @@ export async function POST(req: NextRequest) {
       discAmt: discountAmount,
       note,
       receipt: receiptUrl,
+      locationNote: "",
+      updatedAt: new Date().toISOString(),
       items: items.map((it) => ({
         id: it.productId,
         name: it.productName,
@@ -135,13 +137,43 @@ export async function PATCH(req: NextRequest) {
   if (!(await isAdminAuthenticated())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const { id, status } = await req.json();
+  const body = await req.json();
+  const { id, status, locationNote } = body;
+
+  const { data: existing, error: fetchErr } = await supabaseAdmin
+    .from("orders")
+    .select("*")
+    .eq("id", id)
+    .single();
+
+  if (fetchErr || !existing) {
+    return NextResponse.json({ error: fetchErr?.message || "Order not found" }, { status: 404 });
+  }
+
+  let parsedMeta: Record<string, unknown> = {};
+  if (typeof existing.color === "string" && existing.color.startsWith("{")) {
+    try {
+      parsedMeta = JSON.parse(existing.color);
+    } catch {}
+  }
+
+  if (typeof locationNote === "string") {
+    parsedMeta.locationNote = locationNote.trim();
+  }
+  parsedMeta.updatedAt = new Date().toISOString();
+
+  const nextStatus = typeof status === "string" && status ? status : existing.status;
+
   const { data, error } = await supabaseAdmin
     .from("orders")
-    .update({ status })
+    .update({
+      status: nextStatus,
+      color: JSON.stringify(parsedMeta)
+    })
     .eq("id", id)
     .select()
     .single();
+
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data);
 }

@@ -67,6 +67,26 @@ export interface TranslationDict {
   trust3Sub: string;
   footerSub: string;
   currency: string;
+  trackOrderNav: string;
+  trackTitle: string;
+  trackSubtitle: string;
+  trackPlaceholder: string;
+  trackBtn: string;
+  trackSearching: string;
+  trackNotFound: string;
+  trackLocationLabel: string;
+  trackDestination: string;
+  trackItems: string;
+  trackStepPending: string;
+  trackStepConfirmed: string;
+  trackStepShipped: string;
+  trackStepDelivered: string;
+  trackCancelled: string;
+  vipTitle: string;
+  vipSubtitle: string;
+  vipPlaceholder: string;
+  vipBtn: string;
+  vipSuccess: string;
 }
 
 export const TRANSLATIONS: Record<Lang, TranslationDict> = {
@@ -126,7 +146,27 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     trust3Title: "جودة وتغليف فاخر",
     trust3Sub: "مراجعة دقيقة لكل قطعة",
     footerSub: "CLOTHY STORE — الفخامة العصرية",
-    currency: "دج"
+    currency: "دج",
+    trackOrderNav: "تتبع طلبي",
+    trackTitle: "تتبع شحنتك مباشرة",
+    trackSubtitle: "أدخل كود الطلب الخاص بك لمعرفة حالة التجهيز ومكان الشحنة الآن.",
+    trackPlaceholder: "مثال: CS-4338",
+    trackBtn: "تتبع الطلب",
+    trackSearching: "جاري البحث...",
+    trackNotFound: "لم نجد طلباً بهذا الكود، تأكد من كتابته بشكل صحيح.",
+    trackLocationLabel: "آخر تحديث لمكان الشحنة",
+    trackDestination: "وجهة التوصيل",
+    trackItems: "تفاصيل القطع",
+    trackStepPending: "قيد المراجعة",
+    trackStepConfirmed: "تم التأكيد",
+    trackStepShipped: "قيد الشحن",
+    trackStepDelivered: "تم التوصيل",
+    trackCancelled: "تم إلغاء هذا الطلب",
+    vipTitle: "نادي عملاء CLOTHY VIP",
+    vipSubtitle: "اترك بريدك الإلكتروني (اختياري) لتصلك إشعارات التشكيلات الحصرية قبل الجميع.",
+    vipPlaceholder: "example@email.com",
+    vipBtn: "انضمام VIP",
+    vipSuccess: "تم تسجيلك في قائمة VIP بنجاح ✓"
   },
   fr: {
     marquee: "BIENVENUE CHEZ CLOTHY STORE  •  L'ÉLÉGANCE À L'ÉTAT PUR  •  CRÉATIONS EXCLUSIVES  •  QUALITÉ D'EXCEPTION",
@@ -184,7 +224,27 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     trust3Title: "Qualité & Emballage Luxe",
     trust3Sub: "Contrôle minutieux de chaque pièce",
     footerSub: "CLOTHY STORE — Luxe Contemporain",
-    currency: "DA"
+    currency: "DA",
+    trackOrderNav: "Suivre ma commande",
+    trackTitle: "Suivi de Votre Colis",
+    trackSubtitle: "Entrez votre code de commande pour suivre l'avancement de votre livraison.",
+    trackPlaceholder: "Ex : CS-4338",
+    trackBtn: "Suivre",
+    trackSearching: "Recherche...",
+    trackNotFound: "Aucune commande trouvée avec ce code.",
+    trackLocationLabel: "Position actuelle du colis",
+    trackDestination: "Destination",
+    trackItems: "Articles commandés",
+    trackStepPending: "En attente",
+    trackStepConfirmed: "Confirmée",
+    trackStepShipped: "En livraison",
+    trackStepDelivered: "Livrée",
+    trackCancelled: "Cette commande a été annulée",
+    vipTitle: "Club Privé CLOTHY VIP",
+    vipSubtitle: "Laissez votre e-mail (optionnel) pour recevoir nos nouvelles collections en avant-première.",
+    vipPlaceholder: "exemple@email.com",
+    vipBtn: "Rejoindre VIP",
+    vipSuccess: "Bienvenue dans la liste VIP ✓"
   },
   en: {
     marquee: "WELCOME TO CLOTHY STORE  •  WHERE ELEGANCE MEETS LUXURY  •  EXCLUSIVE DESIGNS  •  CRAFTED FOR YOU",
@@ -242,7 +302,27 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     trust3Title: "Luxury Packaging",
     trust3Sub: "Inspected before dispatch",
     footerSub: "CLOTHY STORE — Contemporary Luxury",
-    currency: "DZD"
+    currency: "DZD",
+    trackOrderNav: "Track Order",
+    trackTitle: "Track Your Order",
+    trackSubtitle: "Enter your order code below to check live status and current shipment location.",
+    trackPlaceholder: "e.g. CS-4338",
+    trackBtn: "Track",
+    trackSearching: "Searching...",
+    trackNotFound: "No order found with this code. Please double-check and try again.",
+    trackLocationLabel: "Current Shipment Location",
+    trackDestination: "Delivery Destination",
+    trackItems: "Order Items",
+    trackStepPending: "Pending",
+    trackStepConfirmed: "Confirmed",
+    trackStepShipped: "Shipped",
+    trackStepDelivered: "Delivered",
+    trackCancelled: "This order has been cancelled",
+    vipTitle: "CLOTHY VIP Private List",
+    vipSubtitle: "Leave your email (optional) for early access to exclusive drops and private releases.",
+    vipPlaceholder: "you@example.com",
+    vipBtn: "Join VIP",
+    vipSuccess: "You are on the VIP list ✓"
   },
   es: {
     marquee: "BIENVENIDO A CLOTHY STORE  •  DONDE LA ELEGANCIA SE UNE AL LUJO  •  DISEÑOS EXCLUSIVOS",
@@ -300,7 +380,27 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     trust3Title: "Calidad Premium",
     trust3Sub: "Revisión cuidadosa de cada prenda",
     footerSub: "CLOTHY STORE — Lujo Contemporáneo",
-    currency: "DZD"
+    currency: "DZD",
+    trackOrderNav: "Rastrear Pedido",
+    trackTitle: "Rastrea Tu Pedido",
+    trackSubtitle: "Ingresa tu código de pedido para ver el estado actual y la ubicación del envío.",
+    trackPlaceholder: "Ej: CS-4338",
+    trackBtn: "Rastrear",
+    trackSearching: "Buscando...",
+    trackNotFound: "No se encontró ningún pedido con ese código.",
+    trackLocationLabel: "Ubicación actual del envío",
+    trackDestination: "Destino",
+    trackItems: "Artículos",
+    trackStepPending: "Pendiente",
+    trackStepConfirmed: "Confirmado",
+    trackStepShipped: "En camino",
+    trackStepDelivered: "Entregado",
+    trackCancelled: "Este pedido ha sido cancelado",
+    vipTitle: "Lista Privada CLOTHY VIP",
+    vipSubtitle: "Deja tu correo (opcional) para recibir avisos de nuevas colecciones exclusivas.",
+    vipPlaceholder: "tu@correo.com",
+    vipBtn: "Unirse VIP",
+    vipSuccess: "Suscrito a la lista VIP ✓"
   },
   ru: {
     marquee: "ДОБРО ПОЖАЛОВАТЬ В CLOTHY STORE  •  ЭЛЕГАНТНОСТЬ И РОСКОШЬ  •  ЭКСКЛЮЗИВНЫЙ ДИЗАЙН",
@@ -358,7 +458,27 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     trust3Title: "Премиальное качество",
     trust3Sub: "Тщательная проверка перед отправкой",
     footerSub: "CLOTHY STORE — Современная роскошь",
-    currency: "DZD"
+    currency: "DZD",
+    trackOrderNav: "Отследить заказ",
+    trackTitle: "Отслеживание заказа",
+    trackSubtitle: "Введите номер заказа, чтобы узнать текущий статус и местоположение посылки.",
+    trackPlaceholder: "Напр.: CS-4338",
+    trackBtn: "Отследить",
+    trackSearching: "Поиск...",
+    trackNotFound: "Заказ с таким номером не найден.",
+    trackLocationLabel: "Текущее местоположение",
+    trackDestination: "Пункт назначения",
+    trackItems: "Товары в заказе",
+    trackStepPending: "Ожидает",
+    trackStepConfirmed: "Подтвержден",
+    trackStepShipped: "В пути",
+    trackStepDelivered: "Доставлен",
+    trackCancelled: "Этот заказ был отменен",
+    vipTitle: "Закрытый клуб CLOTHY VIP",
+    vipSubtitle: "Оставьте e-mail (по желанию), чтобы первыми узнавать о новых коллекциях.",
+    vipPlaceholder: "you@example.com",
+    vipBtn: "Вступить в VIP",
+    vipSuccess: "Вы добавлены в список VIP ✓"
   },
   ko: {
     marquee: "CLOTHY STORE에 오신 것을 환영합니다  •  우아함과 럭셔리의 만남  •  익스클루시브 디자인",
@@ -416,7 +536,27 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     trust3Title: "럭셔리 패키징",
     trust3Sub: "발송 전 꼼꼼한 검수",
     footerSub: "CLOTHY STORE — 컨템포러리 럭셔리",
-    currency: "DZD"
+    currency: "DZD",
+    trackOrderNav: "주문 조회",
+    trackTitle: "실시간 배송 조회",
+    trackSubtitle: "주문 번호를 입력하여 현재 처리 상태와 배송 위치를 확인하세요.",
+    trackPlaceholder: "예: CS-4338",
+    trackBtn: "조회하기",
+    trackSearching: "조회 중...",
+    trackNotFound: "해당 주문 번호를 찾을 수 없습니다.",
+    trackLocationLabel: "현재 배송 위치",
+    trackDestination: "배송지",
+    trackItems: "주문 상품",
+    trackStepPending: "접수 대기",
+    trackStepConfirmed: "주문 확인",
+    trackStepShipped: "배송 중",
+    trackStepDelivered: "배송 완료",
+    trackCancelled: "취소된 주문입니다",
+    vipTitle: "CLOTHY VIP 멤버십",
+    vipSubtitle: "이메일(선택)을 남기시면 신상품 소식을 가장 먼저 보내드립니다.",
+    vipPlaceholder: "you@example.com",
+    vipBtn: "VIP 등록",
+    vipSuccess: "VIP 리스트에 등록되었습니다 ✓"
   },
   zh: {
     marquee: "欢迎来到 CLOTHY STORE  •  优雅与奢华的融合  •  独家设计  •  非凡品质",
@@ -474,6 +614,26 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     trust3Title: "奢华包装与品控",
     trust3Sub: "发货前严格质检",
     footerSub: "CLOTHY STORE — 现代奢华",
-    currency: "DZD"
+    currency: "DZD",
+    trackOrderNav: "订单追踪",
+    trackTitle: "实时订单追踪",
+    trackSubtitle: "输入您的订单编号，查看最新处理状态及包裹当前位置。",
+    trackPlaceholder: "例如：CS-4338",
+    trackBtn: "查询",
+    trackSearching: "查询中...",
+    trackNotFound: "未找到该订单编号，请核对后重试。",
+    trackLocationLabel: "包裹当前位置",
+    trackDestination: "收货地址",
+    trackItems: "订单商品",
+    trackStepPending: "待确认",
+    trackStepConfirmed: "已确认",
+    trackStepShipped: "运输中",
+    trackStepDelivered: "已送达",
+    trackCancelled: "该订单已取消",
+    vipTitle: "CLOTHY VIP 尊享名单",
+    vipSubtitle: "留下您的邮箱（可选），抢先获取限量新品发布通知。",
+    vipPlaceholder: "you@example.com",
+    vipBtn: "加入 VIP",
+    vipSuccess: "已成功加入 VIP 名单 ✓"
   }
 };

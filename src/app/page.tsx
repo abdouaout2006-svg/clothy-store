@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { WILAYAS } from "@/lib/wilayas";
 import { LANGUAGES, Lang, TRANSLATIONS } from "@/lib/i18n";
 
@@ -38,6 +38,16 @@ interface CartItem {
   quantity: number;
 }
 
+interface FlyingItem {
+  id: number;
+  img: string;
+  startX: number;
+  startY: number;
+  dx: number;
+  dy: number;
+  active: boolean;
+}
+
 export default function HomePage() {
   const [lang, setLang] = useState<Lang>("ar");
   const [langOpen, setLangOpen] = useState(false);
@@ -63,6 +73,9 @@ export default function HomePage() {
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
+  const [cartPulse, setCartPulse] = useState(false);
+  const [flyingItem, setFlyingItem] = useState<FlyingItem | null>(null);
+  const cartBtnRef = useRef<HTMLButtonElement | null>(null);
   const [toast, setToast] = useState("");
 
   const [name, setName] = useState("");
@@ -78,6 +91,11 @@ export default function HomePage() {
   const [submitting, setSubmitting] = useState(false);
   const [orderDone, setOrderDone] = useState<{ code: string; total: number } | null>(null);
   const [error, setError] = useState("");
+
+  // VIP Opt-in Email
+  const [vipEmail, setVipEmail] = useState("");
+  const [vipSaving, setVipSaving] = useState(false);
+  const [vipJoined, setVipJoined] = useState(false);
 
   useEffect(() => {
     const savedLang = typeof window !== "undefined" ? localStorage.getItem("clothy_lang") : null;
@@ -133,10 +151,45 @@ export default function HomePage() {
     setError("");
   }
 
-  function handleAddToCart() {
+  function handleAddToCart(e?: React.MouseEvent<HTMLButtonElement>) {
     if (!selected || !selected.in_stock) return;
     if (!size) return setError(t.errSize);
     setError("");
+
+    // Trigger Fly-to-Cart arc animation from button toward top cart icon
+    const thumb = selected.images?.[imgIdx] || selected.images?.[0] || "/logo.webp";
+    const btnRect = e?.currentTarget?.getBoundingClientRect();
+    const cartRect = cartBtnRef.current?.getBoundingClientRect();
+    if (btnRect && cartRect) {
+      const startX = btnRect.left + btnRect.width / 2 - 24;
+      const startY = btnRect.top + btnRect.height / 2 - 24;
+      const targetX = cartRect.left + cartRect.width / 2 - 24;
+      const targetY = cartRect.top + cartRect.height / 2 - 24;
+      const flyId = Date.now();
+      setFlyingItem({
+        id: flyId,
+        img: thumb,
+        startX,
+        startY,
+        dx: targetX - startX,
+        dy: targetY - startY,
+        active: false
+      });
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setFlyingItem((prev) => (prev && prev.id === flyId ? { ...prev, active: true } : prev));
+        });
+      });
+      setTimeout(() => {
+        setCartPulse(true);
+        setTimeout(() => setCartPulse(false), 650);
+        setFlyingItem((prev) => (prev && prev.id === flyId ? null : prev));
+      }, 620);
+    } else {
+      setCartPulse(true);
+      setTimeout(() => setCartPulse(false), 650);
+    }
+
     const existingIdx = cart.findIndex(
       (c) => c.productId === selected.id && c.size === size
     );
@@ -205,6 +258,25 @@ export default function HomePage() {
     navigator.clipboard?.writeText(cfg.epay_rip);
     setRipCopied(true);
     setTimeout(() => setRipCopied(false), 2000);
+  }
+
+  async function handleVipSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!vipEmail.trim()) return;
+    setVipSaving(true);
+    try {
+      const res = await fetch("/api/vip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: vipEmail.trim(), lang })
+      });
+      if (res.ok) {
+        setVipJoined(true);
+        setVipEmail("");
+      }
+    } finally {
+      setVipSaving(false);
+    }
   }
 
   async function submitOrder(
@@ -451,6 +523,29 @@ export default function HomePage() {
 
   return (
     <div dir={curLangObj.dir} className="min-h-screen bg-[#0B0B0D] text-[#F4EFE6]">
+      {/* Fly-to-Cart Miniature Thumbnail */}
+      {flyingItem && (
+        <div
+          style={{
+            position: "fixed",
+            left: flyingItem.startX,
+            top: flyingItem.startY,
+            width: 48,
+            height: 48,
+            zIndex: 90,
+            pointerEvents: "none",
+            transform: flyingItem.active
+              ? `translate(${flyingItem.dx}px, ${flyingItem.dy}px) scale(0.28)`
+              : "translate(0px, 0px) scale(1.05)",
+            opacity: flyingItem.active ? 0.2 : 1,
+            transition: "transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.6s ease"
+          }}
+          className="rounded-full overflow-hidden border-2 border-[#C9A96E] shadow-[0_0_24px_rgba(201,169,110,0.85)] bg-[#141418]"
+        >
+          <img src={flyingItem.img} alt="" className="w-full h-full object-cover" />
+        </div>
+      )}
+
       {/* Toast */}
       {toast && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] px-5 py-2.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold shadow-2xl animate-fade-up">
@@ -471,16 +566,21 @@ export default function HomePage() {
       {/* Sticky Glass Header */}
       <header className="sticky top-0 z-30 backdrop-blur-xl bg-[#0B0B0D]/85 border-b border-[#C9A96E]/20">
         <div className="max-w-5xl mx-auto px-4 py-3 grid grid-cols-3 items-center">
-          {/* Left slot: Cart Button */}
-          <div className="flex items-center gap-3">
+          {/* Left slot: Cart Button + Track Link */}
+          <div className="flex items-center gap-2">
             <button
+              ref={cartBtnRef}
               type="button"
               onClick={() => {
                 setOrderDone(null);
                 setError("");
                 setCartOpen(true);
               }}
-              className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#141418] border border-[#C9A96E]/35 text-xs font-bold text-[#C9A96E] hover:bg-[#C9A96E]/15 transition"
+              className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#141418] border text-xs font-bold text-[#C9A96E] hover:bg-[#C9A96E]/15 transition-all duration-300 ${
+                cartPulse
+                  ? "scale-125 border-[#C9A96E] bg-[#C9A96E]/25 shadow-[0_0_22px_rgba(201,169,110,0.85)]"
+                  : "border-[#C9A96E]/35"
+              }`}
             >
               <span aria-hidden="true">🛍</span>
               {cartCount > 0 && (
@@ -489,6 +589,14 @@ export default function HomePage() {
                 </span>
               )}
             </button>
+
+            <a
+              href="/track"
+              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#141418] border border-white/10 text-[11px] font-medium text-[#F4EFE6]/75 hover:border-[#C9A96E]/40 hover:text-[#C9A96E] transition"
+            >
+              <span>📦</span>
+              <span>{t.trackOrderNav}</span>
+            </a>
           </div>
 
           {/* Centered Luxury Serif Brand */}
@@ -583,13 +691,20 @@ export default function HomePage() {
             <p className="text-xs sm:text-sm text-[#F4EFE6]/60 max-w-md mx-auto leading-relaxed">
               {t.heroSubtitle}
             </p>
-            <div className="pt-3">
+            <div className="pt-3 flex flex-wrap items-center justify-center gap-3">
               <a
                 href="#collection"
                 className="inline-flex items-center gap-2.5 px-8 py-3.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs sm:text-sm font-bold tracking-wide shadow-[0_12px_32px_rgba(201,169,110,0.28)] hover:bg-[#d8ba82] active:scale-[0.98] transition"
               >
                 <span>{t.heroCta}</span>
                 <span aria-hidden="true">↓</span>
+              </a>
+              <a
+                href="/track"
+                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-[#141418]/90 border border-[#C9A96E]/35 text-[#C9A96E] text-xs sm:text-sm font-bold hover:bg-[#C9A96E]/15 transition"
+              >
+                <span>📦</span>
+                <span>{t.trackOrderNav}</span>
               </a>
             </div>
           </div>
@@ -743,15 +858,58 @@ export default function HomePage() {
             </div>
           </div>
         </section>
+
+        {/* Opt-In VIP Club Section */}
+        <section className="mt-10 rounded-3xl bg-gradient-to-br from-[#15151B] via-[#121216] to-[#17140E] border border-[#C9A96E]/25 p-6 sm:p-8 text-center space-y-3">
+          <span className="inline-block px-3 py-0.5 rounded-full bg-[#C9A96E]/15 text-[#C9A96E] text-[10px] tracking-[0.2em] uppercase font-[family-name:var(--font-sans-lux)]">
+            VIP ACCESS
+          </span>
+          <h2 className="text-lg sm:text-xl font-bold text-[#F4EFE6]">{t.vipTitle}</h2>
+          <p className="text-xs text-[#F4EFE6]/60 max-w-md mx-auto leading-relaxed">
+            {t.vipSubtitle}
+          </p>
+          {vipJoined ? (
+            <p className="text-xs font-bold text-emerald-400 pt-1">{t.vipSuccess}</p>
+          ) : (
+            <form
+              onSubmit={handleVipSubmit}
+              className="max-w-md mx-auto pt-2 flex flex-col sm:flex-row gap-2"
+            >
+              <input
+                type="email"
+                value={vipEmail}
+                onChange={(e) => setVipEmail(e.target.value)}
+                placeholder={t.vipPlaceholder}
+                dir="ltr"
+                className="flex-1 rounded-full bg-[#0B0B0D]/80 border border-white/15 px-4 py-3 text-xs text-[#F4EFE6] placeholder:text-white/35 focus:border-[#C9A96E] outline-none"
+              />
+              <button
+                type="submit"
+                disabled={vipSaving}
+                className="px-6 py-3 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold hover:bg-[#d8ba82] transition disabled:opacity-50"
+              >
+                {t.vipBtn}
+              </button>
+            </form>
+          )}
+        </section>
       </main>
 
       {/* Luxury Footer */}
-      <footer className="border-t border-[#C9A96E]/15 py-9 text-center">
-        <img src="/logo.webp" alt="CLOTHY" className="w-8 h-8 mx-auto opacity-85 mb-2.5" />
+      <footer className="border-t border-[#C9A96E]/15 py-9 text-center space-y-2">
+        <img src="/logo.webp" alt="CLOTHY" className="w-8 h-8 mx-auto opacity-85" />
         <p className="text-sm tracking-[0.24em] text-[#C9A96E] uppercase font-semibold font-[family-name:var(--font-serif-lux)]">
           CLOTHY STORE
         </p>
-        <p className="text-[11px] text-[#F4EFE6]/45 mt-1">{t.footerSub}</p>
+        <p className="text-[11px] text-[#F4EFE6]/45">{t.footerSub}</p>
+        <div className="pt-1">
+          <a
+            href="/track"
+            className="inline-block text-xs text-[#C9A96E]/85 hover:text-[#C9A96E] underline underline-offset-4"
+          >
+            📦 {t.trackOrderNav}
+          </a>
+        </div>
       </footer>
 
       {/* Product Drawer */}
@@ -865,7 +1023,7 @@ export default function HomePage() {
                   <p className="text-sm font-bold text-red-400">{t.soldOutMsg}</p>
                 </div>
               ) : orderDone ? (
-                <div className="p-5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-center space-y-2">
+                <div className="p-5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-center space-y-2.5">
                   <div className="text-emerald-400 text-lg font-bold">{t.orderSuccess}</div>
                   <p className="text-sm text-[#F4EFE6]/80">
                     {t.orderCode}: <span className="font-bold text-[#C9A96E]">{orderDone.code}</span>
@@ -873,12 +1031,20 @@ export default function HomePage() {
                   <p className="text-xs text-[#F4EFE6]/55">
                     {t.totalCod}: {orderDone.total.toLocaleString()} {t.currency}
                   </p>
-                  <button
-                    onClick={() => setSelected(null)}
-                    className="mt-2 px-6 py-2.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold"
-                  >
-                    {t.backToStore}
-                  </button>
+                  <div className="flex flex-wrap justify-center gap-2 pt-1">
+                    <a
+                      href={`/track?code=${encodeURIComponent(orderDone.code)}`}
+                      className="px-5 py-2.5 rounded-full bg-[#1A1A20] border border-[#C9A96E]/45 text-[#C9A96E] text-xs font-bold"
+                    >
+                      📦 {t.trackOrderNav}
+                    </a>
+                    <button
+                      onClick={() => setSelected(null)}
+                      className="px-5 py-2.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold"
+                    >
+                      {t.backToStore}
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-4">
@@ -1005,7 +1171,7 @@ export default function HomePage() {
             </div>
 
             {orderDone ? (
-              <div className="p-5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-center space-y-2">
+              <div className="p-5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-center space-y-2.5">
                 <div className="text-emerald-400 text-lg font-bold">{t.orderSuccess}</div>
                 <p className="text-sm text-[#F4EFE6]/80">
                   {t.orderCode}: <span className="font-bold text-[#C9A96E]">{orderDone.code}</span>
@@ -1013,12 +1179,20 @@ export default function HomePage() {
                 <p className="text-xs text-[#F4EFE6]/55">
                   {t.totalCod}: {orderDone.total.toLocaleString()} {t.currency}
                 </p>
-                <button
-                  onClick={() => setCartOpen(false)}
-                  className="mt-2 px-6 py-2.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold"
-                >
-                  {t.backToStore}
-                </button>
+                <div className="flex flex-wrap justify-center gap-2 pt-1">
+                  <a
+                    href={`/track?code=${encodeURIComponent(orderDone.code)}`}
+                    className="px-5 py-2.5 rounded-full bg-[#1A1A20] border border-[#C9A96E]/45 text-[#C9A96E] text-xs font-bold"
+                  >
+                    📦 {t.trackOrderNav}
+                  </a>
+                  <button
+                    onClick={() => setCartOpen(false)}
+                    className="px-5 py-2.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold"
+                  >
+                    {t.backToStore}
+                  </button>
+                </div>
               </div>
             ) : cart.length === 0 ? (
               <div className="text-center py-12 space-y-3">
