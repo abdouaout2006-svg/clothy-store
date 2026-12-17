@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { WILAYAS } from "@/lib/wilayas";
-import { LANGUAGES, Lang, TRANSLATIONS } from "@/lib/i18n";
+import { CURRENCIES, CurrencyCode, LANGUAGES, Lang, TRANSLATIONS } from "@/lib/i18n";
 
 interface Product {
   id: string;
@@ -27,6 +27,8 @@ interface SiteConfig {
   epay_enabled: boolean;
   epay_discount_pct: number;
   epay_rip: string;
+  currency_rates: Record<CurrencyCode, number>;
+  custom_currency_prices: Record<string, Partial<Record<CurrencyCode, number>>>;
 }
 
 interface CartItem {
@@ -48,9 +50,61 @@ interface FlyingItem {
   active: boolean;
 }
 
+type FitPreference = "snug" | "true" | "relaxed";
+
+const SIZE_ORDER = ["XXS", "XS", "S", "M", "L", "XL", "2XL", "XXL", "3XL", "XXXL", "4XL"];
+
+function recommendSizeForBody(
+  heightCm: number,
+  weightKg: number,
+  fit: FitPreference,
+  availableSizes: string[]
+): string {
+  const cleanSizes = availableSizes
+    .filter((raw) => !raw.startsWith("!"))
+    .map((s) => s.trim());
+  if (cleanSizes.length === 0) return "";
+
+  const hM = Math.max(1.3, Math.min(2.2, heightCm / 100));
+  const bmi = weightKg / (hM * hM);
+  let idx = 2;
+  if (heightCm < 166 && weightKg < 58) idx = 0;
+  else if (heightCm < 173 && weightKg < 68) idx = 1;
+  else if (heightCm < 180 && weightKg < 78) idx = 2;
+  else if (heightCm < 186 && weightKg < 89) idx = 3;
+  else if (heightCm < 192 && weightKg < 102) idx = 4;
+  else idx = 5;
+
+  if (bmi >= 29 && idx < 4) idx += 1;
+  if (fit === "snug") idx = Math.max(0, idx - 1);
+  if (fit === "relaxed") idx = Math.min(5, idx + 1);
+
+  const canonical = ["XS", "S", "M", "L", "XL", "2XL"][idx];
+  const exactMatch = cleanSizes.find((s) => s.toUpperCase() === canonical);
+  if (exactMatch) return exactMatch;
+
+  const targetRank = SIZE_ORDER.indexOf(canonical);
+  let best = cleanSizes[0];
+  let bestDist = 999;
+  for (const s of cleanSizes) {
+    const r = SIZE_ORDER.indexOf(s.toUpperCase());
+    if (r >= 0) {
+      const dist = Math.abs(r - targetRank);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = s;
+      }
+    }
+  }
+  return best;
+}
+
 export default function HomePage() {
   const [lang, setLang] = useState<Lang>("ar");
   const [langOpen, setLangOpen] = useState(false);
+
+  const [currency, setCurrency] = useState<CurrencyCode>("DZD");
+  const [currOpen, setCurrOpen] = useState(false);
 
   const [products, setProducts] = useState<Product[]>([]);
   const [cfg, setCfg] = useState<SiteConfig>({
@@ -59,7 +113,9 @@ export default function HomePage() {
     shipping_rates: {},
     epay_enabled: true,
     epay_discount_pct: 5,
-    epay_rip: ""
+    epay_rip: "",
+    currency_rates: { DZD: 1, EUR: 0.0068, USD: 0.0074, GBP: 0.0058, SAR: 0.0278 },
+    custom_currency_prices: {}
   });
   const [cat, setCat] = useState("ALL");
   const [selected, setSelected] = useState<Product | null>(null);
@@ -67,9 +123,15 @@ export default function HomePage() {
   const [touchX, setTouchX] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const [size, setSize] = useState("");
   const [qty, setQty] = useState(1);
+  const [pieceSizes, setPieceSizes] = useState<string[]>([""]);
   const [directCheckout, setDirectCheckout] = useState(false);
+
+  const [fitPieceIdx, setFitPieceIdx] = useState<number | null>(null);
+  const [fitHeight, setFitHeight] = useState("175");
+  const [fitWeight, setFitWeight] = useState("75");
+  const [fitPref, setFitPref] = useState<FitPreference>("true");
+  const [fitResultMsg, setFitResultMsg] = useState("");
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
@@ -88,11 +150,12 @@ export default function HomePage() {
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [ripCopied, setRipCopied] = useState(false);
   const [note, setNote] = useState("");
+  const [promoCode, setPromoCode] = useState("");
+  const [promoMsg, setPromoMsg] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [orderDone, setOrderDone] = useState<{ code: string; total: number } | null>(null);
+  const [orderDone, setOrderDone] = useState<{ code: string; totalDzd: number } | null>(null);
   const [error, setError] = useState("");
 
-  // VIP Opt-in Email
   const [vipEmail, setVipEmail] = useState("");
   const [vipSaving, setVipSaving] = useState(false);
   const [vipJoined, setVipJoined] = useState(false);
@@ -109,6 +172,21 @@ export default function HomePage() {
         if (Array.isArray(parsed)) setCart(parsed);
       } catch {}
     }
+
+    const savedCurr = typeof window !== "undefined" ? localStorage.getItem("clothy_curr") : null;
+    if (savedCurr && CURRENCIES.some((c) => c.code === savedCurr)) {
+      setCurrency(savedCurr as CurrencyCode);
+    } else {
+      fetch("/api/geo")
+        .then((r) => r.json())
+        .then((g) => {
+          if (g?.currency && CURRENCIES.some((c) => c.code === g.currency)) {
+            setCurrency(g.currency as CurrencyCode);
+          }
+        })
+        .catch(() => {});
+    }
+
     Promise.all([
       fetch("/api/products").then((r) => r.json()).catch(() => []),
       fetch("/api/config").then((r) => r.json()).catch(() => null)
@@ -138,25 +216,95 @@ export default function HomePage() {
     if (typeof window !== "undefined") localStorage.setItem("clothy_lang", code);
   }
 
+  function chooseCurrency(code: CurrencyCode) {
+    setCurrency(code);
+    setCurrOpen(false);
+    if (typeof window !== "undefined") localStorage.setItem("clothy_curr", code);
+  }
+
+  function getUnitDisplayAmount(dzdAmount: number, productId?: string): number {
+    if (currency === "DZD") return Math.round(dzdAmount);
+    if (productId) {
+      const custom = cfg.custom_currency_prices?.[productId]?.[currency];
+      if (typeof custom === "number" && custom > 0) return custom;
+    }
+    const rate = cfg.currency_rates?.[currency] || 1;
+    return Number((dzdAmount * rate).toFixed(2));
+  }
+
+  function formatMoney(dzdAmount: number, productId?: string): string {
+    const val = getUnitDisplayAmount(dzdAmount, productId);
+    if (currency === "DZD") {
+      return `${Math.round(val).toLocaleString()} ${t.currency}`;
+    }
+    const sym = CURRENCIES.find((c) => c.code === currency)?.symbol || currency;
+    return `${val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${sym}`;
+  }
+
   const filtered = cat === "ALL" ? products : products.filter((p) => p.category === cat);
 
   function openProduct(p: Product) {
     setSelected(p);
     setImgIdx(0);
     const firstAvail = (p.sizes || []).find((s) => !s.startsWith("!")) || "";
-    setSize(firstAvail);
     setQty(1);
+    setPieceSizes([firstAvail]);
+    setFitPieceIdx(null);
+    setFitResultMsg("");
     setDirectCheckout(false);
     setOrderDone(null);
     setError("");
   }
 
+  function updateQtyWithPieces(nextQty: number) {
+    const clamped = Math.max(1, Math.min(10, nextQty));
+    setQty(clamped);
+    const defaultSize =
+      pieceSizes[0] || (selected?.sizes || []).find((s) => !s.startsWith("!")) || "";
+    setPieceSizes((prev) => {
+      if (clamped > prev.length) {
+        return [...prev, ...Array(clamped - prev.length).fill(defaultSize)];
+      }
+      return prev.slice(0, clamped);
+    });
+  }
+
+  function setPieceSizeAt(index: number, label: string) {
+    setPieceSizes((prev) => prev.map((s, idx) => (idx === index ? label : s)));
+  }
+
+  function runFitRecommendation() {
+    if (!selected || fitPieceIdx === null) return;
+    const h = Number(fitHeight) || 175;
+    const w = Number(fitWeight) || 75;
+    const rec = recommendSizeForBody(h, w, fitPref, selected.sizes || []);
+    if (rec) {
+      setPieceSizeAt(fitPieceIdx, rec);
+      setFitResultMsg(t.recommendedSizeMsg.replace("{size}", rec));
+    }
+  }
+
+  function buildSelectedItemsForOrder(): CartItem[] {
+    if (!selected) return [];
+    const grouped: Record<string, number> = {};
+    for (const sz of pieceSizes) {
+      grouped[sz] = (grouped[sz] || 0) + 1;
+    }
+    return Object.entries(grouped).map(([sz, count]) => ({
+      productId: selected.id,
+      productName: selected.name,
+      price: selected.price,
+      image: selected.images?.[0] || "",
+      size: sz,
+      quantity: count
+    }));
+  }
+
   function handleAddToCart(e?: React.MouseEvent<HTMLButtonElement>) {
     if (!selected || !selected.in_stock) return;
-    if (!size) return setError(t.errSize);
+    if (pieceSizes.some((s) => !s)) return setError(t.errSize);
     setError("");
 
-    // Trigger Fly-to-Cart arc animation from button toward top cart icon
     const thumb = selected.images?.[imgIdx] || selected.images?.[0] || "/logo.webp";
     const btnRect = e?.currentTarget?.getBoundingClientRect();
     const cartRect = cartBtnRef.current?.getBoundingClientRect();
@@ -190,21 +338,20 @@ export default function HomePage() {
       setTimeout(() => setCartPulse(false), 650);
     }
 
-    const existingIdx = cart.findIndex(
-      (c) => c.productId === selected.id && c.size === size
-    );
+    const toAdd = buildSelectedItemsForOrder();
     const next = [...cart];
-    if (existingIdx >= 0) {
-      next[existingIdx] = { ...next[existingIdx], quantity: next[existingIdx].quantity + qty };
-    } else {
-      next.push({
-        productId: selected.id,
-        productName: selected.name,
-        price: selected.price,
-        image: selected.images?.[0] || "",
-        size,
-        quantity: qty
-      });
+    for (const item of toAdd) {
+      const existingIdx = next.findIndex(
+        (c) => c.productId === item.productId && c.size === item.size
+      );
+      if (existingIdx >= 0) {
+        next[existingIdx] = {
+          ...next[existingIdx],
+          quantity: next[existingIdx].quantity + item.quantity
+        };
+      } else {
+        next.push(item);
+      }
     }
     persistCart(next);
     setSelected(null);
@@ -258,6 +405,12 @@ export default function HomePage() {
     navigator.clipboard?.writeText(cfg.epay_rip);
     setRipCopied(true);
     setTimeout(() => setRipCopied(false), 2000);
+  }
+
+  function handleApplyPromo() {
+    if (!promoCode.trim()) return;
+    setPromoMsg(t.promoInvalid);
+    setTimeout(() => setPromoMsg(""), 3000);
   }
 
   async function handleVipSubmit(e: React.FormEvent) {
@@ -319,9 +472,11 @@ export default function HomePage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Error");
-      setOrderDone({ code: data.order_code, total: finalTotal });
+      setOrderDone({ code: data.order_code, totalDzd: finalTotal });
       setNote("");
       setReceiptUrl("");
+      setPromoCode("");
+      setPromoMsg("");
       if (isCartOrder) persistCart([]);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Error");
@@ -374,7 +529,6 @@ export default function HomePage() {
           />
         </div>
 
-        {/* Home vs Desk with live price */}
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
@@ -385,7 +539,7 @@ export default function HomePage() {
                 : "border-white/10 text-white/60"
             }`}
           >
-            {t.homeDelivery} ({homeFee === 0 ? t.free : `${homeFee} ${t.currency}`})
+            {t.homeDelivery} ({homeFee === 0 ? t.free : formatMoney(homeFee)})
           </button>
           <button
             type="button"
@@ -396,11 +550,10 @@ export default function HomePage() {
                 : "border-white/10 text-white/60"
             }`}
           >
-            {t.deskDelivery} ({deskFee === 0 ? t.free : `${deskFee} ${t.currency}`})
+            {t.deskDelivery} ({deskFee === 0 ? t.free : formatMoney(deskFee)})
           </button>
         </div>
 
-        {/* Payment Method */}
         {cfg.epay_enabled && (
           <div className="space-y-2">
             <label className="block text-xs text-[#F4EFE6]/65">{t.paymentMethod}</label>
@@ -468,7 +621,27 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Optional Customer Note */}
+        {/* Neutral Promo Code Box inside Checkout */}
+        <div className="space-y-1.5">
+          <div className="flex gap-2">
+            <input
+              value={promoCode}
+              onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+              placeholder={t.promoPlaceholder}
+              dir="ltr"
+              className="flex-1 rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-xs tracking-wider uppercase text-[#F4EFE6] placeholder:text-white/35 focus:border-[#C9A96E] outline-none font-[family-name:var(--font-sans-lux)]"
+            />
+            <button
+              type="button"
+              onClick={handleApplyPromo}
+              className="px-4 py-2.5 rounded-xl bg-[#1A1A20] border border-[#C9A96E]/40 text-[#C9A96E] text-xs font-bold hover:bg-[#C9A96E]/15 transition shrink-0"
+            >
+              {t.promoApply}
+            </button>
+          </div>
+          {promoMsg && <p className="text-[11px] text-amber-300/90 px-1">{promoMsg}</p>}
+        </div>
+
         <textarea
           value={note}
           onChange={(e) => setNote(e.target.value)}
@@ -477,27 +650,26 @@ export default function HomePage() {
           className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm text-[#F4EFE6] placeholder:text-white/35 focus:border-[#C9A96E] outline-none"
         />
 
-        {/* Price Summary */}
         <div className="rounded-2xl bg-[#1A1A20] border border-white/10 p-3.5 space-y-1.5 text-xs">
           <div className="flex justify-between text-[#F4EFE6]/70">
             <span>{t.subtotal}</span>
-            <span>{subtotal.toLocaleString()} {t.currency}</span>
+            <span>{formatMoney(subtotal)}</span>
           </div>
           <div className="flex justify-between text-[#F4EFE6]/70">
             <span>{t.shippingFee}</span>
             <span className={shipping === 0 ? "text-emerald-400 font-bold" : ""}>
-              {shipping === 0 ? t.free : `${shipping.toLocaleString()} ${t.currency}`}
+              {shipping === 0 ? t.free : formatMoney(shipping)}
             </span>
           </div>
           {discountAmount > 0 && (
             <div className="flex justify-between text-emerald-400">
               <span>{t.epayDiscount} (-{discPct}%)</span>
-              <span>-{discountAmount.toLocaleString()} {t.currency}</span>
+              <span>-{formatMoney(discountAmount)}</span>
             </div>
           )}
           <div className="flex justify-between pt-1.5 border-t border-white/10 text-sm font-bold text-[#C9A96E]">
             <span>{t.finalTotal}</span>
-            <span>{finalTotal.toLocaleString()} {t.currency}</span>
+            <span>{formatMoney(finalTotal)}</span>
           </div>
         </div>
 
@@ -508,7 +680,7 @@ export default function HomePage() {
           disabled={submitting || uploadingReceipt}
           className="w-full py-3.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] font-bold text-sm shadow-[0_8px_28px_rgba(201,169,110,0.3)] hover:bg-[#d8ba82] transition disabled:opacity-50"
         >
-          {submitting ? t.submitting : `${t.confirmOrder} — ${finalTotal.toLocaleString()} ${t.currency}`}
+          {submitting ? t.submitting : `${t.confirmOrder} — ${formatMoney(finalTotal)}`}
         </button>
       </form>
     );
@@ -523,7 +695,6 @@ export default function HomePage() {
 
   return (
     <div dir={curLangObj.dir} className="min-h-screen bg-[#0B0B0D] text-[#F4EFE6]">
-      {/* Fly-to-Cart Miniature Thumbnail */}
       {flyingItem && (
         <div
           style={{
@@ -546,14 +717,12 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Toast */}
       {toast && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] px-5 py-2.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold shadow-2xl animate-fade-up">
           {toast}
         </div>
       )}
 
-      {/* Global Luxury Marquee */}
       <div className="bg-[#121216] border-b border-[#C9A96E]/15 overflow-hidden py-2" dir="ltr">
         <div className="animate-marquee text-[11px] font-medium tracking-wider text-[#C9A96E]/90 whitespace-nowrap">
           <span className="mx-7">{t.marquee}</span>
@@ -563,11 +732,10 @@ export default function HomePage() {
         </div>
       </div>
 
-      {/* Sticky Glass Header */}
+      {/* Sticky Glass Header — Widescreen PC & Mobile */}
       <header className="sticky top-0 z-30 backdrop-blur-xl bg-[#0B0B0D]/85 border-b border-[#C9A96E]/20">
-        <div className="max-w-5xl mx-auto px-4 py-3 grid grid-cols-3 items-center">
-          {/* Left slot: Cart Button + Track Link */}
-          <div className="flex items-center gap-2">
+        <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-3.5 grid grid-cols-3 items-center">
+          <div className="flex items-center gap-2.5">
             <button
               ref={cartBtnRef}
               type="button"
@@ -592,103 +760,147 @@ export default function HomePage() {
 
             <a
               href="/track"
-              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#141418] border border-white/10 text-[11px] font-medium text-[#F4EFE6]/75 hover:border-[#C9A96E]/40 hover:text-[#C9A96E] transition"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#141418] border border-white/10 text-xs font-medium text-[#F4EFE6]/80 hover:border-[#C9A96E]/40 hover:text-[#C9A96E] transition"
             >
               <span>📦</span>
               <span>{t.trackOrderNav}</span>
             </a>
           </div>
 
-          {/* Centered Luxury Serif Brand */}
-          <a href="#" className="flex items-center justify-center gap-2 whitespace-nowrap" dir="ltr">
+          <a href="#" className="flex items-center justify-center gap-2.5 whitespace-nowrap" dir="ltr">
             <img
               src="/logo.webp"
               alt="C"
-              className="w-8 h-8 object-contain drop-shadow-[0_0_12px_rgba(201,169,110,0.45)]"
+              className="w-8 h-8 sm:w-9 sm:h-9 object-contain drop-shadow-[0_0_12px_rgba(201,169,110,0.45)]"
             />
-            <span className="text-base sm:text-xl font-semibold tracking-[0.22em] text-[#F4EFE6] uppercase font-[family-name:var(--font-serif-lux)]">
+            <span className="text-base sm:text-xl lg:text-2xl font-semibold tracking-[0.22em] text-[#F4EFE6] uppercase font-[family-name:var(--font-serif-lux)]">
               CLOTHY STORE
             </span>
           </a>
 
-          {/* Top-Right Language Switcher */}
-          <div className="relative flex justify-end">
-            <button
-              type="button"
-              onClick={() => setLangOpen((o) => !o)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#141418] border border-[#C9A96E]/35 text-[11px] font-bold text-[#C9A96E] hover:bg-[#C9A96E]/15 transition font-[family-name:var(--font-sans-lux)]"
-            >
-              <span aria-hidden="true">🌐</span>
-              <span>{curLangObj.short}</span>
-              <span className="text-[9px] opacity-75">▾</span>
-            </button>
+          <div className="flex items-center justify-end gap-2">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrOpen((o) => !o);
+                  setLangOpen(false);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#141418] border border-white/15 text-[11px] font-bold text-[#F4EFE6]/85 hover:border-[#C9A96E]/40 hover:text-[#C9A96E] transition font-[family-name:var(--font-sans-lux)]"
+              >
+                <span>{currency}</span>
+                <span className="text-[9px] opacity-75">▾</span>
+              </button>
 
-            {langOpen && (
-              <>
-                <div className="fixed inset-0 z-40" onClick={() => setLangOpen(false)} />
-                <div
-                  className={`absolute top-11 ${
-                    isRtl ? "left-0" : "right-0"
-                  } z-50 w-44 rounded-2xl bg-[#141418]/95 backdrop-blur-xl border border-[#C9A96E]/30 shadow-2xl p-1.5 space-y-0.5`}
-                >
-                  {LANGUAGES.map((item) => (
-                    <button
-                      key={item.code}
-                      type="button"
-                      onClick={() => chooseLang(item.code)}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition ${
-                        lang === item.code
-                          ? "bg-[#C9A96E] text-[#0B0B0D] font-bold"
-                          : "text-[#F4EFE6]/80 hover:bg-white/5"
-                      }`}
-                    >
-                      <span>{item.label}</span>
-                      <span className="text-[10px] opacity-70 font-[family-name:var(--font-sans-lux)]">
-                        {item.short}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
+              {currOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setCurrOpen(false)} />
+                  <div
+                    className={`absolute top-11 ${
+                      isRtl ? "left-0" : "right-0"
+                    } z-50 w-44 rounded-2xl bg-[#141418]/95 backdrop-blur-xl border border-[#C9A96E]/30 shadow-2xl p-1.5 space-y-0.5`}
+                  >
+                    {CURRENCIES.map((c) => (
+                      <button
+                        key={c.code}
+                        type="button"
+                        onClick={() => chooseCurrency(c.code)}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition ${
+                          currency === c.code
+                            ? "bg-[#C9A96E] text-[#0B0B0D] font-bold"
+                            : "text-[#F4EFE6]/80 hover:bg-white/5"
+                        }`}
+                      >
+                        <span>{c.code}</span>
+                        <span className="text-[10px] opacity-75">{c.symbol}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setLangOpen((o) => !o);
+                  setCurrOpen(false);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#141418] border border-[#C9A96E]/35 text-[11px] font-bold text-[#C9A96E] hover:bg-[#C9A96E]/15 transition font-[family-name:var(--font-sans-lux)]"
+              >
+                <span aria-hidden="true">🌐</span>
+                <span>{curLangObj.short}</span>
+                <span className="text-[9px] opacity-75">▾</span>
+              </button>
+
+              {langOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setLangOpen(false)} />
+                  <div
+                    className={`absolute top-11 ${
+                      isRtl ? "left-0" : "right-0"
+                    } z-50 w-44 rounded-2xl bg-[#141418]/95 backdrop-blur-xl border border-[#C9A96E]/30 shadow-2xl p-1.5 space-y-0.5`}
+                  >
+                    {LANGUAGES.map((item) => (
+                      <button
+                        key={item.code}
+                        type="button"
+                        onClick={() => chooseLang(item.code)}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition ${
+                          lang === item.code
+                            ? "bg-[#C9A96E] text-[#0B0B0D] font-bold"
+                            : "text-[#F4EFE6]/80 hover:bg-white/5"
+                        }`}
+                      >
+                        <span>{item.label}</span>
+                        <span className="text-[10px] opacity-70 font-[family-name:var(--font-sans-lux)]">
+                          {item.short}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </header>
 
       {/* Luxury Editorial Hero */}
-      <section className="relative min-h-[56vh] sm:min-h-[62vh] flex items-center justify-center overflow-hidden border-b border-white/5 px-5 py-16">
+      <section className="relative min-h-[56vh] sm:min-h-[65vh] lg:min-h-[72vh] flex items-center justify-center overflow-hidden border-b border-white/5 px-5 py-16">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_rgba(201,169,110,0.14)_0%,_rgba(11,11,13,1)_70%)] pointer-events-none" />
         <img
           src="/logo.webp"
           alt=""
           aria-hidden="true"
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-72 sm:w-96 opacity-[0.045] pointer-events-none select-none"
+          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-72 sm:w-96 lg:w-[460px] opacity-[0.045] pointer-events-none select-none"
         />
 
-        <div className="relative z-10 max-w-4xl mx-auto text-center space-y-6">
+        <div className="relative z-10 max-w-5xl mx-auto text-center space-y-6">
           <div className="space-y-1.5" dir="ltr">
             <div className="animate-swoosh-left flex items-center justify-center">
               <img
                 src="/logo.webp"
                 alt="C"
-                className="w-12 h-12 sm:w-16 sm:h-16 object-contain -mr-1 sm:-mr-1.5 drop-shadow-[0_0_24px_rgba(201,169,110,0.5)]"
+                className="w-12 h-12 sm:w-16 sm:h-16 lg:w-20 lg:h-20 object-contain -mr-1 sm:-mr-1.5 drop-shadow-[0_0_24px_rgba(201,169,110,0.5)]"
               />
-              <span className="text-5xl sm:text-7xl font-semibold tracking-[0.22em] text-[#F4EFE6] uppercase font-[family-name:var(--font-serif-lux)]">
+              <span className="text-5xl sm:text-7xl lg:text-8xl font-semibold tracking-[0.22em] text-[#F4EFE6] uppercase font-[family-name:var(--font-serif-lux)]">
                 LOTHY
               </span>
             </div>
             <div className="animate-swoosh-right">
-              <span className="inline-block text-xs sm:text-sm font-semibold tracking-[0.58em] text-[#C9A96E] uppercase font-[family-name:var(--font-serif-lux)]">
+              <span className="inline-block text-xs sm:text-sm lg:text-base font-semibold tracking-[0.58em] text-[#C9A96E] uppercase font-[family-name:var(--font-serif-lux)]">
                 STORE
               </span>
             </div>
           </div>
 
           <div className="animate-appear-void space-y-3 pt-2">
-            <h1 className="text-2xl sm:text-4xl font-bold text-[#F4EFE6]/95 leading-snug">
+            <h1 className="text-2xl sm:text-4xl lg:text-5xl font-bold text-[#F4EFE6]/95 leading-snug">
               {t.heroTitle}
             </h1>
-            <p className="text-xs sm:text-sm text-[#F4EFE6]/60 max-w-md mx-auto leading-relaxed">
+            <p className="text-xs sm:text-sm lg:text-base text-[#F4EFE6]/60 max-w-lg mx-auto leading-relaxed">
               {t.heroSubtitle}
             </p>
             <div className="pt-3 flex flex-wrap items-center justify-center gap-3">
@@ -711,13 +923,13 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Collection Section */}
-      <main id="collection" className="max-w-5xl mx-auto px-4 pt-8 pb-14">
-        <div className="flex items-center justify-between gap-3 mb-6">
-          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+      {/* Full-Width Widescreen Collection Section */}
+      <main id="collection" className="w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 pt-10 pb-16">
+        <div className="flex items-center justify-between gap-3 mb-7">
+          <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
             <button
               onClick={() => setCat("ALL")}
-              className={`px-5 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all duration-300 ${
+              className={`px-5 py-2 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition-all duration-300 ${
                 cat === "ALL"
                   ? "bg-[#C9A96E] text-[#0B0B0D] shadow-[0_0_20px_rgba(201,169,110,0.25)]"
                   : "bg-[#141418] text-[#F4EFE6]/70 border border-white/10 hover:border-[#C9A96E]/40"
@@ -729,7 +941,7 @@ export default function HomePage() {
               <button
                 key={c}
                 onClick={() => setCat(c)}
-                className={`px-5 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all duration-300 ${
+                className={`px-5 py-2 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition-all duration-300 ${
                   cat === c
                     ? "bg-[#C9A96E] text-[#0B0B0D] shadow-[0_0_20px_rgba(201,169,110,0.25)]"
                     : "bg-[#141418] text-[#F4EFE6]/70 border border-white/10 hover:border-[#C9A96E]/40"
@@ -739,13 +951,13 @@ export default function HomePage() {
               </button>
             ))}
           </div>
-          <span className="text-[11px] text-[#F4EFE6]/40 whitespace-nowrap font-[family-name:var(--font-sans-lux)]">
+          <span className="text-xs text-[#F4EFE6]/45 whitespace-nowrap font-[family-name:var(--font-sans-lux)]">
             {filtered.length} {t.pieces}
           </span>
         </div>
 
         {loading ? (
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-x-3.5 gap-y-7">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-4 lg:gap-x-6 gap-y-8">
             {[1, 2, 3, 4].map((i) => (
               <div key={i} className="space-y-2.5 animate-pulse">
                 <div className="aspect-[3/4] rounded-2xl bg-[#141418]" />
@@ -760,7 +972,7 @@ export default function HomePage() {
             <p className="text-sm text-[#F4EFE6]/50">{t.emptyCat}</p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-x-3.5 gap-y-8">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3.5 sm:gap-x-5 lg:gap-x-6 gap-y-8 lg:gap-y-10">
             {filtered.map((p, idx) => {
               const isFeatured = idx % 3 === 2;
               return (
@@ -811,12 +1023,18 @@ export default function HomePage() {
                     )}
                   </div>
 
-                  <div className="pt-2.5 px-0.5 flex items-baseline justify-between gap-2">
-                    <h2 className="text-sm font-medium text-[#F4EFE6] truncate group-hover:text-[#C9A96E] transition">
+                  <div className="pt-3 px-0.5 flex items-baseline justify-between gap-2">
+                    <h2 className="text-sm sm:text-base font-medium text-[#F4EFE6] truncate group-hover:text-[#C9A96E] transition">
                       {p.name}
                     </h2>
-                    <p className="text-sm font-bold text-[#C9A96E] whitespace-nowrap font-[family-name:var(--font-sans-lux)]">
-                      {p.price.toLocaleString()} <span className="text-[11px] font-normal">{t.currency}</span>
+                    <p
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCurrOpen((o) => !o);
+                      }}
+                      className="text-sm sm:text-base font-bold text-[#C9A96E] whitespace-nowrap font-[family-name:var(--font-sans-lux)] hover:underline"
+                    >
+                      {formatMoney(p.price, p.id)}
                     </p>
                   </div>
                 </button>
@@ -825,51 +1043,49 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Trust Strip */}
-        <section className="mt-14 grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="rounded-2xl bg-[#121216] border border-white/5 p-4 flex items-center gap-3.5">
-            <span className="w-10 h-10 rounded-full bg-[#C9A96E]/10 border border-[#C9A96E]/25 flex items-center justify-center text-[#C9A96E] text-sm font-bold shrink-0">
+        <section className="mt-16 grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="rounded-2xl bg-[#121216] border border-white/5 p-5 flex items-center gap-4">
+            <span className="w-11 h-11 rounded-full bg-[#C9A96E]/10 border border-[#C9A96E]/25 flex items-center justify-center text-[#C9A96E] text-base font-bold shrink-0">
               ⚡
             </span>
             <div>
-              <p className="text-xs font-bold text-[#F4EFE6]">{t.trust1Title}</p>
-              <p className="text-[11px] text-[#F4EFE6]/55 mt-0.5">{t.trust1Sub}</p>
+              <p className="text-xs sm:text-sm font-bold text-[#F4EFE6]">{t.trust1Title}</p>
+              <p className="text-[11px] sm:text-xs text-[#F4EFE6]/55 mt-0.5">{t.trust1Sub}</p>
             </div>
           </div>
-          <div className="rounded-2xl bg-[#121216] border border-white/5 p-4 flex items-center gap-3.5">
-            <span className="w-10 h-10 rounded-full bg-[#C9A96E]/10 border border-[#C9A96E]/25 flex items-center justify-center text-[#C9A96E] text-sm shrink-0">
+          <div className="rounded-2xl bg-[#121216] border border-white/5 p-5 flex items-center gap-4">
+            <span className="w-11 h-11 rounded-full bg-[#C9A96E]/10 border border-[#C9A96E]/25 flex items-center justify-center text-[#C9A96E] text-base shrink-0">
               ✓
             </span>
             <div>
-              <p className="text-xs font-bold text-[#F4EFE6]">{t.trust2Title}</p>
-              <p className="text-[11px] text-[#F4EFE6]/55 mt-0.5">
+              <p className="text-xs sm:text-sm font-bold text-[#F4EFE6]">{t.trust2Title}</p>
+              <p className="text-[11px] sm:text-xs text-[#F4EFE6]/55 mt-0.5">
                 {t.trust2Sub}
                 {cfg.epay_enabled && cfg.epay_discount_pct > 0 ? ` (-${cfg.epay_discount_pct}%)` : ""}
               </p>
             </div>
           </div>
-          <div className="rounded-2xl bg-[#121216] border border-white/5 p-4 flex items-center gap-3.5">
-            <span className="w-10 h-10 rounded-full bg-[#C9A96E]/10 border border-[#C9A96E]/25 flex items-center justify-center text-[#C9A96E] text-sm shrink-0">
+          <div className="rounded-2xl bg-[#121216] border border-white/5 p-5 flex items-center gap-4">
+            <span className="w-11 h-11 rounded-full bg-[#C9A96E]/10 border border-[#C9A96E]/25 flex items-center justify-center text-[#C9A96E] text-base shrink-0">
               ★
             </span>
             <div>
-              <p className="text-xs font-bold text-[#F4EFE6]">{t.trust3Title}</p>
-              <p className="text-[11px] text-[#F4EFE6]/55 mt-0.5">{t.trust3Sub}</p>
+              <p className="text-xs sm:text-sm font-bold text-[#F4EFE6]">{t.trust3Title}</p>
+              <p className="text-[11px] sm:text-xs text-[#F4EFE6]/55 mt-0.5">{t.trust3Sub}</p>
             </div>
           </div>
         </section>
 
-        {/* Opt-In VIP Club Section */}
-        <section className="mt-10 rounded-3xl bg-gradient-to-br from-[#15151B] via-[#121216] to-[#17140E] border border-[#C9A96E]/25 p-6 sm:p-8 text-center space-y-3">
+        <section className="mt-10 rounded-3xl bg-gradient-to-br from-[#15151B] via-[#121216] to-[#17140E] border border-[#C9A96E]/25 p-6 sm:p-10 text-center space-y-3">
           <span className="inline-block px-3 py-0.5 rounded-full bg-[#C9A96E]/15 text-[#C9A96E] text-[10px] tracking-[0.2em] uppercase font-[family-name:var(--font-sans-lux)]">
             VIP ACCESS
           </span>
-          <h2 className="text-lg sm:text-xl font-bold text-[#F4EFE6]">{t.vipTitle}</h2>
-          <p className="text-xs text-[#F4EFE6]/60 max-w-md mx-auto leading-relaxed">
+          <h2 className="text-lg sm:text-2xl font-bold text-[#F4EFE6]">{t.vipTitle}</h2>
+          <p className="text-xs sm:text-sm text-[#F4EFE6]/60 max-w-lg mx-auto leading-relaxed">
             {t.vipSubtitle}
           </p>
           {vipJoined ? (
-            <p className="text-xs font-bold text-emerald-400 pt-1">{t.vipSuccess}</p>
+            <p className="text-xs sm:text-sm font-bold text-emerald-400 pt-1">{t.vipSuccess}</p>
           ) : (
             <form
               onSubmit={handleVipSubmit}
@@ -895,7 +1111,6 @@ export default function HomePage() {
         </section>
       </main>
 
-      {/* Luxury Footer */}
       <footer className="border-t border-[#C9A96E]/15 py-9 text-center space-y-2">
         <img src="/logo.webp" alt="CLOTHY" className="w-8 h-8 mx-auto opacity-85" />
         <p className="text-sm tracking-[0.24em] text-[#C9A96E] uppercase font-semibold font-[family-name:var(--font-serif-lux)]">
@@ -912,110 +1127,114 @@ export default function HomePage() {
         </div>
       </footer>
 
-      {/* Product Drawer */}
+      {/* Product Showcase Modal — Mobile Bottom Sheet + Widescreen PC 2-Column Split */}
       {selected && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end lg:items-center justify-center p-0 lg:p-6"
           onClick={() => setSelected(null)}
         >
           <div
-            className="bg-[#121216] border border-[#C9A96E]/20 w-full sm:max-w-lg sm:rounded-3xl rounded-t-3xl max-h-[93vh] overflow-y-auto shadow-2xl"
+            className="bg-[#121216] border border-[#C9A96E]/25 w-full lg:max-w-5xl lg:rounded-3xl rounded-t-3xl max-h-[94vh] overflow-y-auto shadow-2xl lg:grid lg:grid-cols-12"
             onClick={(e) => e.stopPropagation()}
           >
-            <div
-              className="relative aspect-[3/4] sm:aspect-[4/3] bg-[#0B0B0D] overflow-hidden rounded-t-3xl"
-              onTouchStart={(e) => setTouchX(e.touches[0].clientX)}
-              onTouchEnd={(e) => {
-                if (touchX === null || imgs.length < 2) return;
-                const diff = e.changedTouches[0].clientX - touchX;
-                if (diff > 40) setImgIdx((i) => (i - 1 + imgs.length) % imgs.length);
-                else if (diff < -40) setImgIdx((i) => (i + 1) % imgs.length);
-                setTouchX(null);
-              }}
-            >
-              {imgs[imgIdx] ? (
-                <img src={imgs[imgIdx]} alt={selected.name} className="w-full h-full object-cover" />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-white/30">{t.noImage}</div>
-              )}
-
-              <button
-                onClick={() => setSelected(null)}
-                className="absolute top-3.5 left-3.5 w-9 h-9 rounded-full bg-black/65 backdrop-blur-md text-white flex items-center justify-center text-sm hover:bg-black"
+            {/* Left/Top Gallery Column */}
+            <div className="lg:col-span-6 lg:border-e lg:border-white/10 lg:flex lg:flex-col lg:justify-between bg-[#0B0B0D]">
+              <div
+                className="relative aspect-[3/4] sm:aspect-[4/3] lg:aspect-[4/5] bg-[#0B0B0D] overflow-hidden rounded-t-3xl lg:rounded-tr-none lg:rounded-tl-3xl"
+                onTouchStart={(e) => setTouchX(e.touches[0].clientX)}
+                onTouchEnd={(e) => {
+                  if (touchX === null || imgs.length < 2) return;
+                  const diff = e.changedTouches[0].clientX - touchX;
+                  if (diff > 40) setImgIdx((i) => (i - 1 + imgs.length) % imgs.length);
+                  else if (diff < -40) setImgIdx((i) => (i + 1) % imgs.length);
+                  setTouchX(null);
+                }}
               >
-                ✕
-              </button>
+                {imgs[imgIdx] ? (
+                  <img src={imgs[imgIdx]} alt={selected.name} className="w-full h-full object-cover" />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-white/30">{t.noImage}</div>
+                )}
 
-              {!selected.in_stock && (
-                <span className="absolute top-3.5 right-3.5 px-3.5 py-1 rounded-full bg-red-600 text-white text-xs font-bold tracking-wider uppercase">
-                  SOLD OUT
-                </span>
-              )}
+                <button
+                  onClick={() => setSelected(null)}
+                  className="absolute top-3.5 left-3.5 w-9 h-9 rounded-full bg-black/65 backdrop-blur-md text-white flex items-center justify-center text-sm hover:bg-black"
+                >
+                  ✕
+                </button>
+
+                {!selected.in_stock && (
+                  <span className="absolute top-3.5 right-3.5 px-3.5 py-1 rounded-full bg-red-600 text-white text-xs font-bold tracking-wider uppercase">
+                    SOLD OUT
+                  </span>
+                )}
+
+                {imgs.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setImgIdx((i) => (i - 1 + imgs.length) % imgs.length)}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center"
+                    >
+                      ‹
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImgIdx((i) => (i + 1) % imgs.length)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center"
+                    >
+                      ›
+                    </button>
+                    <div className="absolute bottom-3 inset-x-0 flex justify-center gap-1.5">
+                      {imgs.map((_, i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => setImgIdx(i)}
+                          className={`h-1.5 rounded-full transition-all ${
+                            i === imgIdx ? "w-6 bg-[#C9A96E]" : "w-1.5 bg-white/45"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
 
               {imgs.length > 1 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setImgIdx((i) => (i - 1 + imgs.length) % imgs.length)}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center"
-                  >
-                    ‹
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImgIdx((i) => (i + 1) % imgs.length)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center"
-                  >
-                    ›
-                  </button>
-                  <div className="absolute bottom-3 inset-x-0 flex justify-center gap-1.5">
-                    {imgs.map((_, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => setImgIdx(i)}
-                        className={`h-1.5 rounded-full transition-all ${
-                          i === imgIdx ? "w-6 bg-[#C9A96E]" : "w-1.5 bg-white/45"
-                        }`}
-                      />
-                    ))}
-                  </div>
-                </>
+                <div className="flex gap-2 px-5 py-3 overflow-x-auto no-scrollbar bg-[#121216]">
+                  {imgs.map((src, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => setImgIdx(i)}
+                      className={`w-14 h-16 rounded-xl overflow-hidden shrink-0 border-2 transition ${
+                        i === imgIdx ? "border-[#C9A96E]" : "border-transparent opacity-55"
+                      }`}
+                    >
+                      <img src={src} alt="" className="w-full h-full object-cover" />
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
 
-            {imgs.length > 1 && (
-              <div className="flex gap-2 px-5 pt-3 overflow-x-auto no-scrollbar">
-                {imgs.map((src, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => setImgIdx(i)}
-                    className={`w-14 h-16 rounded-xl overflow-hidden shrink-0 border-2 transition ${
-                      i === imgIdx ? "border-[#C9A96E]" : "border-transparent opacity-55"
-                    }`}
-                  >
-                    <img src={src} alt="" className="w-full h-full object-cover" />
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="p-5 space-y-4">
+            {/* Right/Bottom Details & Per-Piece Size Selector Column */}
+            <div className="lg:col-span-6 p-5 sm:p-6 lg:p-8 space-y-4 lg:overflow-y-auto lg:max-h-[94vh]">
               <div className="flex justify-between items-start gap-3">
                 <div>
                   <span className="text-[10px] tracking-[0.18em] text-[#C9A96E] uppercase font-[family-name:var(--font-sans-lux)]">
                     {selected.category}
                   </span>
-                  <h2 className="text-xl font-bold text-[#F4EFE6] mt-0.5">{selected.name}</h2>
+                  <h2 className="text-xl lg:text-2xl font-bold text-[#F4EFE6] mt-0.5">{selected.name}</h2>
                 </div>
-                <span className="text-lg font-bold text-[#C9A96E] whitespace-nowrap font-[family-name:var(--font-sans-lux)]">
-                  {selected.price.toLocaleString()} {t.currency}
+                <span className="text-lg lg:text-xl font-bold text-[#C9A96E] whitespace-nowrap font-[family-name:var(--font-sans-lux)]">
+                  {formatMoney(selected.price, selected.id)}
                 </span>
               </div>
 
               {selected.description && (
-                <p className="text-xs text-[#F4EFE6]/65 leading-relaxed">{selected.description}</p>
+                <p className="text-xs sm:text-sm text-[#F4EFE6]/65 leading-relaxed">{selected.description}</p>
               )}
 
               {!selected.in_stock ? (
@@ -1029,7 +1248,7 @@ export default function HomePage() {
                     {t.orderCode}: <span className="font-bold text-[#C9A96E]">{orderDone.code}</span>
                   </p>
                   <p className="text-xs text-[#F4EFE6]/55">
-                    {t.totalCod}: {orderDone.total.toLocaleString()} {t.currency}
+                    {t.totalCod}: {formatMoney(orderDone.totalDzd)}
                   </p>
                   <div className="flex flex-wrap justify-center gap-2 pt-1">
                     <a
@@ -1048,48 +1267,13 @@ export default function HomePage() {
                 </div>
               ) : (
                 <div className="space-y-4">
-                  <div>
-                    <label className="block text-xs text-[#F4EFE6]/65 mb-2">{t.chooseSize}</label>
-                    <div className="flex flex-wrap gap-2">
-                      {(selected.sizes || []).map((raw) => {
-                        const isOut = raw.startsWith("!");
-                        const label = isOut ? raw.slice(1) : raw;
-                        const active = !isOut && size === label;
-                        return (
-                          <button
-                            type="button"
-                            key={raw}
-                            disabled={isOut}
-                            onClick={() => !isOut && setSize(label)}
-                            className={`relative overflow-hidden min-w-[48px] h-11 px-3.5 rounded-xl text-xs font-bold border transition ${
-                              isOut
-                                ? "bg-red-500/5 border-red-500/30 text-white/30 cursor-not-allowed"
-                                : active
-                                ? "bg-[#C9A96E] text-[#0B0B0D] border-[#C9A96E] shadow-[0_0_14px_rgba(201,169,110,0.3)]"
-                                : "bg-[#1A1A20] text-[#F4EFE6] border-white/10 hover:border-[#C9A96E]/50"
-                            }`}
-                          >
-                            {label}
-                            {isOut && (
-                              <span
-                                aria-hidden="true"
-                                className="pointer-events-none absolute inset-0 flex items-center justify-center"
-                              >
-                                <span className="w-[140%] h-[2px] bg-red-500 -rotate-45 block rounded-full shadow-[0_0_6px_rgba(239,68,68,0.8)]" />
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
+                  {/* Quantity Selector */}
                   <div className="flex items-center justify-between bg-[#1A1A20] border border-white/10 rounded-xl px-4 py-2.5">
                     <span className="text-xs text-[#F4EFE6]/70">{t.qty}</span>
                     <div className="flex items-center gap-4">
                       <button
                         type="button"
-                        onClick={() => setQty((q) => Math.max(1, q - 1))}
+                        onClick={() => updateQtyWithPieces(qty - 1)}
                         className="w-7 h-7 rounded-full bg-white/10 text-sm font-bold"
                       >
                         -
@@ -1097,12 +1281,152 @@ export default function HomePage() {
                       <span className="text-sm font-bold">{qty}</span>
                       <button
                         type="button"
-                        onClick={() => setQty((q) => q + 1)}
+                        onClick={() => updateQtyWithPieces(qty + 1)}
                         className="w-7 h-7 rounded-full bg-white/10 text-sm font-bold"
                       >
                         +
                       </button>
                     </div>
+                  </div>
+
+                  {/* Per-Piece Size Rows + Height/Weight/Fit Recommender */}
+                  <div className="space-y-3">
+                    {pieceSizes.map((chosenSize, pIdx) => (
+                      <div
+                        key={pIdx}
+                        className="rounded-2xl bg-[#1A1A20]/75 border border-white/10 p-3 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-xs font-bold text-[#F4EFE6]/80">
+                            {qty > 1
+                              ? t.pieceSizeLabel.replace("{n}", String(pIdx + 1))
+                              : t.chooseSize}
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFitPieceIdx(fitPieceIdx === pIdx ? null : pIdx);
+                              setFitResultMsg("");
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#C9A96E]/15 border border-[#C9A96E]/35 text-[11px] font-bold text-[#C9A96E] hover:bg-[#C9A96E]/25 transition"
+                          >
+                            <span>📏</span>
+                            <span>{t.fitFinderBtn}</span>
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                          {(selected.sizes || []).map((raw) => {
+                            const isOut = raw.startsWith("!");
+                            const label = isOut ? raw.slice(1) : raw;
+                            const active = !isOut && chosenSize === label;
+                            return (
+                              <button
+                                type="button"
+                                key={raw}
+                                disabled={isOut}
+                                onClick={() => !isOut && setPieceSizeAt(pIdx, label)}
+                                className={`relative overflow-hidden min-w-[46px] h-10 px-3 rounded-xl text-xs font-bold border transition ${
+                                  isOut
+                                    ? "bg-red-500/5 border-red-500/30 text-white/30 cursor-not-allowed"
+                                    : active
+                                    ? "bg-[#C9A96E] text-[#0B0B0D] border-[#C9A96E] shadow-[0_0_14px_rgba(201,169,110,0.3)]"
+                                    : "bg-[#121216] text-[#F4EFE6] border-white/10 hover:border-[#C9A96E]/50"
+                                }`}
+                              >
+                                {label}
+                                {isOut && (
+                                  <span
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute inset-0 flex items-center justify-center"
+                                  >
+                                    <span className="w-[140%] h-[2px] bg-red-500 -rotate-45 block rounded-full shadow-[0_0_6px_rgba(239,68,68,0.8)]" />
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {fitPieceIdx === pIdx && (
+                          <div className="mt-2 rounded-2xl bg-[#121216] border border-[#C9A96E]/35 p-3.5 space-y-3 animate-fade-up">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-bold text-[#C9A96E]">{t.fitFinderTitle}</span>
+                              <button
+                                type="button"
+                                onClick={() => setFitPieceIdx(null)}
+                                className="text-xs text-white/45 hover:text-white"
+                              >
+                                ✕
+                              </button>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2.5">
+                              <div>
+                                <label className="block text-[10px] text-white/55 mb-1">{t.heightLabel}</label>
+                                <input
+                                  type="number"
+                                  value={fitHeight}
+                                  onChange={(e) => setFitHeight(e.target.value)}
+                                  min={130}
+                                  max={220}
+                                  className="w-full rounded-xl bg-[#1A1A20] border border-white/15 px-3 py-2 text-xs font-bold text-[#F4EFE6] outline-none focus:border-[#C9A96E]"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] text-white/55 mb-1">{t.weightLabel}</label>
+                                <input
+                                  type="number"
+                                  value={fitWeight}
+                                  onChange={(e) => setFitWeight(e.target.value)}
+                                  min={35}
+                                  max={180}
+                                  className="w-full rounded-xl bg-[#1A1A20] border border-white/15 px-3 py-2 text-xs font-bold text-[#F4EFE6] outline-none focus:border-[#C9A96E]"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <p className="text-[10px] text-white/55">{t.fitPrefLabel}</p>
+                              <div className="grid grid-cols-3 gap-1.5">
+                                {[
+                                  { id: "snug", label: t.fitSnug },
+                                  { id: "true", label: t.fitTrue },
+                                  { id: "relaxed", label: t.fitRelaxed }
+                                ].map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => setFitPref(opt.id as FitPreference)}
+                                    className={`py-2 px-1.5 rounded-xl text-[11px] font-bold border transition ${
+                                      fitPref === opt.id
+                                        ? "bg-[#C9A96E] text-[#0B0B0D] border-[#C9A96E]"
+                                        : "bg-[#1A1A20] text-white/70 border-white/10"
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={runFitRecommendation}
+                              className="w-full py-2.5 rounded-xl bg-[#C9A96E]/20 border border-[#C9A96E]/45 text-[#C9A96E] text-xs font-bold hover:bg-[#C9A96E]/30 transition"
+                            >
+                              {t.findMySizeBtn}
+                            </button>
+
+                            {fitResultMsg && (
+                              <p className="text-xs font-bold text-emerald-400 text-center">
+                                ✓ {fitResultMsg}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ))}
                   </div>
 
                   {!directCheckout ? (
@@ -1111,7 +1435,7 @@ export default function HomePage() {
                       <button
                         type="button"
                         onClick={() => {
-                          if (!size) return setError(t.errSize);
+                          if (pieceSizes.some((s) => !s)) return setError(t.errSize);
                           setError("");
                           setDirectCheckout(true);
                         }}
@@ -1128,19 +1452,7 @@ export default function HomePage() {
                       </button>
                     </div>
                   ) : (
-                    renderCheckoutForm(
-                      [
-                        {
-                          productId: selected.id,
-                          productName: selected.name,
-                          price: selected.price,
-                          image: selected.images?.[0] || "",
-                          size,
-                          quantity: qty
-                        }
-                      ],
-                      false
-                    )
+                    renderCheckoutForm(buildSelectedItemsForOrder(), false)
                   )}
                 </div>
               )}
@@ -1149,18 +1461,18 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Cart & Checkout Drawer */}
+      {/* Cart & Checkout Drawer — Mobile Sheet + Wide PC Drawer */}
       {cartOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setCartOpen(false)}
         >
           <div
-            className="bg-[#121216] border border-[#C9A96E]/25 w-full sm:max-w-lg sm:rounded-3xl rounded-t-3xl max-h-[92vh] overflow-y-auto p-5 space-y-4 shadow-2xl"
+            className="bg-[#121216] border border-[#C9A96E]/25 w-full sm:max-w-xl lg:max-w-2xl sm:rounded-3xl rounded-t-3xl max-h-[92vh] overflow-y-auto p-5 sm:p-7 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <h2 className="text-base font-bold text-[#C9A96E]">🛍 {t.cartTitle} ({cartCount})</h2>
+              <h2 className="text-base sm:text-lg font-bold text-[#C9A96E]">🛍 {t.cartTitle} ({cartCount})</h2>
               <button
                 type="button"
                 onClick={() => setCartOpen(false)}
@@ -1177,7 +1489,7 @@ export default function HomePage() {
                   {t.orderCode}: <span className="font-bold text-[#C9A96E]">{orderDone.code}</span>
                 </p>
                 <p className="text-xs text-[#F4EFE6]/55">
-                  {t.totalCod}: {orderDone.total.toLocaleString()} {t.currency}
+                  {t.totalCod}: {formatMoney(orderDone.totalDzd)}
                 </p>
                 <div className="flex flex-wrap justify-center gap-2 pt-1">
                   <a
@@ -1212,7 +1524,7 @@ export default function HomePage() {
                     <p className="text-xs text-center font-medium text-[#F4EFE6]/90">
                       {remainingForFree === 0
                         ? `🎉 ${t.freeShipUnlocked}`
-                        : t.freeShipAway.replace("{amount}", `${remainingForFree.toLocaleString()} ${t.currency}`)}
+                        : t.freeShipAway.replace("{amount}", formatMoney(remainingForFree))}
                     </p>
                     <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
                       <div
@@ -1223,7 +1535,7 @@ export default function HomePage() {
                   </div>
                 )}
 
-                <div className="space-y-2.5 max-h-56 overflow-y-auto">
+                <div className="space-y-2.5 max-h-60 overflow-y-auto">
                   {cart.map((it, idx) => (
                     <div
                       key={`${it.productId}-${it.size}`}
@@ -1233,9 +1545,9 @@ export default function HomePage() {
                         <img src={it.image} alt="" className="w-12 h-14 rounded-xl object-cover shrink-0" />
                       )}
                       <div className="flex-1 min-w-0">
-                        <p className="text-xs font-bold truncate">{it.productName}</p>
-                        <p className="text-[11px] text-[#C9A96E]">
-                          {it.size} • {(it.price * it.quantity).toLocaleString()} {t.currency}
+                        <p className="text-xs sm:text-sm font-bold truncate">{it.productName}</p>
+                        <p className="text-[11px] sm:text-xs text-[#C9A96E]">
+                          {it.size} • {formatMoney(it.price * it.quantity, it.productId)}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">

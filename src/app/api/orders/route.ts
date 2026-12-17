@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 import { supabaseAdmin } from "@/lib/supabase";
 import { isAdminAuthenticated } from "@/lib/auth";
+import { readStockConfig, writeStockConfig } from "@/app/api/stock/route";
 
 export interface OrderItemInput {
   productId: string;
@@ -28,17 +29,18 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const orderCode = "CS-" + Math.floor(1000 + Math.random() * 9000);
 
-    const items: OrderItemInput[] = Array.isArray(body.items) && body.items.length > 0
-      ? body.items
-      : [
-          {
-            productId: body.productId || "",
-            productName: body.productName || "منتج",
-            size: body.size || "-",
-            quantity: Number(body.quantity) || 1,
-            price: Number(body.unitPrice) || Number(body.totalPrice) || 0
-          }
-        ];
+    const items: OrderItemInput[] =
+      Array.isArray(body.items) && body.items.length > 0
+        ? body.items
+        : [
+            {
+              productId: body.productId || "",
+              productName: body.productName || "منتج",
+              size: body.size || "-",
+              quantity: Number(body.quantity) || 1,
+              price: Number(body.unitPrice) || Number(body.totalPrice) || 0
+            }
+          ];
 
     const totalQty = items.reduce((s, it) => s + (Number(it.quantity) || 1), 0);
     const summaryName =
@@ -61,6 +63,7 @@ export async function POST(req: NextRequest) {
       note,
       receipt: receiptUrl,
       locationNote: "",
+      stockDeducted: false,
       updatedAt: new Date().toISOString(),
       items: items.map((it) => ({
         id: it.productId,
@@ -163,6 +166,66 @@ export async function PATCH(req: NextRequest) {
   parsedMeta.updatedAt = new Date().toISOString();
 
   const nextStatus = typeof status === "string" && status ? status : existing.status;
+
+  // Auto-decrement per-size stock ONLY when admin confirms the order for the first time
+  const alreadyDeducted = parsedMeta.stockDeducted === true;
+  if (nextStatus === "confirmed" && !alreadyDeducted) {
+    try {
+      const stockCfg = await readStockConfig();
+      const orderItems = Array.isArray(parsedMeta.items)
+        ? (parsedMeta.items as { id: string; size: string; qty: number }[])
+        : existing.product_id
+        ? [{ id: existing.product_id, size: existing.size, qty: existing.quantity || 1 }]
+        : [];
+
+      let stockChanged = false;
+      const touchedProducts = new Set<string>();
+
+      for (const item of orderItems) {
+        if (!item.id || !item.size) continue;
+        const prodStock = stockCfg.product_stock[item.id];
+        if (prodStock && typeof prodStock[item.size] === "number") {
+          const nextQty = Math.max(0, prodStock[item.size] - (Number(item.qty) || 1));
+          prodStock[item.size] = nextQty;
+          stockChanged = true;
+          touchedProducts.add(item.id);
+        }
+      }
+
+      if (stockChanged) {
+        await writeStockConfig(stockCfg);
+
+        // Sync product sizes ("!SIZE" when 0) and in_stock (false if all tracked sizes hit 0)
+        for (const prodId of touchedProducts) {
+          const { data: prod } = await supabaseAdmin
+            .from("products")
+            .select("*")
+            .eq("id", prodId)
+            .single();
+          if (prod && Array.isArray(prod.sizes)) {
+            const pStock = stockCfg.product_stock[prodId] || {};
+            const updatedSizes = prod.sizes.map((raw: string) => {
+              const clean = raw.startsWith("!") ? raw.slice(1) : raw;
+              if (typeof pStock[clean] === "number") {
+                return pStock[clean] <= 0 ? `!${clean}` : clean;
+              }
+              return raw;
+            });
+            const allOut =
+              updatedSizes.length > 0 && updatedSizes.every((s: string) => s.startsWith("!"));
+            await supabaseAdmin
+              .from("products")
+              .update({
+                sizes: updatedSizes,
+                in_stock: allOut ? false : prod.in_stock
+              })
+              .eq("id", prodId);
+          }
+        }
+      }
+      parsedMeta.stockDeducted = true;
+    } catch {}
+  }
 
   const { data, error } = await supabaseAdmin
     .from("orders")
