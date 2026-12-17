@@ -37,6 +37,9 @@ interface ParsedOrderMeta {
   pay?: "cod" | "epay";
   discPct?: number;
   discAmt?: number;
+  promoCode?: string;
+  promoDiscPct?: number;
+  promoDiscAmt?: number;
   note?: string;
   receipt?: string;
   locationNote?: string;
@@ -48,6 +51,18 @@ interface ParsedOrderMeta {
 interface VipSubscriber {
   email: string;
   lang: string;
+  created_at: string;
+}
+
+interface PromoCodeItem {
+  code: string;
+  influencer: string;
+  discount_pct: number;
+  unlimited: boolean;
+  max_uses: number | null;
+  used_count: number;
+  total_revenue: number;
+  active: boolean;
   created_at: string;
 }
 
@@ -113,7 +128,7 @@ function parseOrderMeta(raw?: string): ParsedOrderMeta | null {
   }
 }
 
-type Tab = "orders" | "products" | "analytics" | "vip" | "storefront" | "settings";
+type Tab = "orders" | "products" | "promos" | "analytics" | "vip" | "storefront" | "settings";
 
 export default function AdminPage() {
   const [authed, setAuthed] = useState(false);
@@ -125,8 +140,17 @@ export default function AdminPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [vipList, setVipList] = useState<VipSubscriber[]>([]);
+  const [promos, setPromos] = useState<PromoCodeItem[]>([]);
   const [locationDrafts, setLocationDrafts] = useState<Record<string, string>>({});
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
+
+  // Promo Code Creation Form State
+  const [newPromoCode, setNewPromoCode] = useState("");
+  const [newPromoInfluencer, setNewPromoInfluencer] = useState("");
+  const [newPromoPct, setNewPromoPct] = useState("10");
+  const [newPromoUnlimited, setNewPromoUnlimited] = useState(false);
+  const [newPromoMaxUses, setNewPromoMaxUses] = useState("1000");
+  const [savingPromo, setSavingPromo] = useState(false);
 
   // Per-size stock map: productId -> { sizeLabel: qty }
   const [productStock, setProductStock] = useState<Record<string, Record<string, number>>>({});
@@ -161,13 +185,14 @@ export default function AdminPage() {
   }
 
   async function loadAll() {
-    const [oRes, pRes, cRes, fRes, vRes, sRes] = await Promise.all([
+    const [oRes, pRes, cRes, fRes, vRes, sRes, prRes] = await Promise.all([
       fetch("/api/orders"),
       fetch("/api/products"),
       fetch("/api/config"),
       fetch("/api/finance"),
       fetch("/api/vip"),
-      fetch("/api/stock")
+      fetch("/api/stock"),
+      fetch("/api/promos")
     ]);
     if (oRes.status === 401) {
       setAuthed(false);
@@ -205,6 +230,10 @@ export default function AdminPage() {
       const s = await sRes.json();
       if (s?.product_stock) setProductStock(s.product_stock);
     }
+    if (prRes.ok) {
+      const pr = await prRes.json();
+      if (Array.isArray(pr?.promos)) setPromos(pr.promos);
+    }
   }
 
   useEffect(() => {
@@ -231,6 +260,61 @@ export default function AdminPage() {
   async function logout() {
     await fetch("/api/admin/logout", { method: "POST" });
     setAuthed(false);
+  }
+
+  async function persistPromos(nextList: PromoCodeItem[], msg = "تم تحديث أكواد الخصم ✓") {
+    setSavingPromo(true);
+    try {
+      const res = await fetch("/api/promos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ promos: nextList })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data?.promos)) setPromos(data.promos);
+        notify(msg);
+      }
+    } finally {
+      setSavingPromo(false);
+    }
+  }
+
+  async function handleCreatePromo(e: React.FormEvent) {
+    e.preventDefault();
+    const code = newPromoCode.trim().toUpperCase().replace(/\s+/g, "");
+    if (!code) return;
+    if (promos.some((p) => p.code === code)) {
+      notify("هذا الكود موجود مسبقاً!");
+      return;
+    }
+    const pct = Math.min(90, Math.max(1, Number(newPromoPct) || 10));
+    const maxUses = newPromoUnlimited ? null : Math.max(1, Math.floor(Number(newPromoMaxUses) || 100));
+    const item: PromoCodeItem = {
+      code,
+      influencer: newPromoInfluencer.trim(),
+      discount_pct: pct,
+      unlimited: newPromoUnlimited,
+      max_uses: maxUses,
+      used_count: 0,
+      total_revenue: 0,
+      active: true,
+      created_at: new Date().toISOString()
+    };
+    await persistPromos([item, ...promos], `تم تفعيل الكود ${code} بنجاح ✓`);
+    setNewPromoCode("");
+    setNewPromoInfluencer("");
+  }
+
+  async function togglePromoActive(code: string) {
+    const next = promos.map((p) => (p.code === code ? { ...p, active: !p.active } : p));
+    await persistPromos(next);
+  }
+
+  async function deletePromo(code: string) {
+    if (!confirm(`هل تريد حذف كود الخصم ${code} نهائياً؟`)) return;
+    const next = promos.filter((p) => p.code !== code);
+    await persistPromos(next, `تم حذف الكود ${code} ✓`);
   }
 
   async function handleFiles(e: React.ChangeEvent<HTMLInputElement>) {
@@ -360,13 +444,15 @@ export default function AdminPage() {
       "Product",
       "Size",
       "Quantity",
+      "PromoCode",
       "ShippingFee",
       "TotalPrice",
       "CreatedAt"
     ];
     const escapeCsv = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const rows = targetOrders.map((o) =>
-      [
+    const rows = targetOrders.map((o) => {
+      const meta = parseOrderMeta(o.color);
+      return [
         o.order_code,
         o.status,
         o.customer_name,
@@ -377,13 +463,14 @@ export default function AdminPage() {
         o.product_name,
         o.size,
         o.quantity,
+        meta?.promoCode || "",
         o.shipping_fee ?? 0,
         o.total_price,
         o.created_at
       ]
         .map(escapeCsv)
-        .join(",")
-    );
+        .join(",");
+    });
     const csvContent = "\uFEFF" + [headers.join(","), ...rows].join("\n");
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -617,11 +704,12 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* 6 Clean Tabs */}
+        {/* 7 Clean Navigation Tabs */}
         <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 pb-3 flex gap-2 overflow-x-auto no-scrollbar">
           {[
             { id: "orders", label: `الطلبات (${orders.length})` },
             { id: "products", label: `المنتجات (${products.length})` },
+            { id: "promos", label: `أكواد الخصم (${promos.length})` },
             { id: "analytics", label: "الأرباح والتحليلات" },
             { id: "vip", label: `عملاء VIP (${vipList.length})` },
             { id: "storefront", label: "الأقسام" },
@@ -692,7 +780,7 @@ export default function AdminPage() {
                     >
                       <div className="space-y-3">
                         <div className="flex flex-wrap justify-between items-center gap-2 text-xs">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-bold text-[#C9A96E] font-[family-name:var(--font-sans-lux)]">
                               #{o.order_code}
                             </span>
@@ -702,6 +790,11 @@ export default function AdminPage() {
                             {meta?.pay === "epay" && (
                               <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
                                 دفع إلكتروني {meta.discPct ? `(-${meta.discPct}%)` : ""}
+                              </span>
+                            )}
+                            {meta?.promoCode && (
+                              <span className="px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-300 border border-purple-500/35 text-[10px] font-bold font-[family-name:var(--font-sans-lux)]">
+                                🏷 {meta.promoCode} (-{meta.promoDiscPct}%)
                               </span>
                             )}
                           </div>
@@ -995,7 +1088,7 @@ export default function AdminPage() {
                       </button>
                     </div>
 
-                    {/* Custom Foreign Currency Prices (Optional Override) */}
+                    {/* Custom Foreign Currency Prices */}
                     <div className="bg-[#1A1A20] rounded-xl p-2.5 space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] text-white/55">أسعار مخصصة بالعملات الأجنبية (اختياري):</span>
@@ -1108,7 +1201,206 @@ export default function AdminPage() {
           </section>
         )}
 
-        {/* TAB 3: PROFIT CALCULATOR & BEST SELLING */}
+        {/* TAB 3: INFLUENCER PROMO CODES MANAGER (LIMITED & UNLIMITED ∞) */}
+        {tab === "promos" && (
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Create Promo Code Card */}
+            <form
+              onSubmit={handleCreatePromo}
+              className="lg:col-span-5 bg-[#121216] border border-[#C9A96E]/25 rounded-3xl p-5 sm:p-6 space-y-4 h-fit"
+            >
+              <div>
+                <h2 className="text-sm sm:text-base font-bold text-[#C9A96E]">
+                  إضافة كود خصم / مؤثر جديد
+                </h2>
+                <p className="text-[11px] text-white/50 mt-0.5">
+                  اكتب أي كود وحدد نسبة الخصم وعدد الاستخدامات (محدود أو لا نهائي ∞)
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-[11px] text-white/60 mb-1">كود البرومو (مثلاً: NOUR10)</label>
+                  <input
+                    value={newPromoCode}
+                    onChange={(e) => setNewPromoCode(e.target.value.toUpperCase())}
+                    placeholder="NOUR10"
+                    dir="ltr"
+                    className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm font-bold tracking-wider uppercase text-[#C9A96E] outline-none focus:border-[#C9A96E] font-[family-name:var(--font-sans-lux)]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] text-white/60 mb-1">نسبة الخصم (%)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={90}
+                      value={newPromoPct}
+                      onChange={(e) => setNewPromoPct(e.target.value)}
+                      className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm font-bold text-[#F4EFE6] outline-none focus:border-[#C9A96E]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-white/60 mb-1">اسم المؤثر / الحملة (اختياري)</label>
+                    <input
+                      value={newPromoInfluencer}
+                      onChange={(e) => setNewPromoInfluencer(e.target.value)}
+                      placeholder="مثلاً: نور / كولاب"
+                      className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm text-[#F4EFE6] outline-none focus:border-[#C9A96E]"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-[11px] text-white/60">نظام عدد الاستخدامات:</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setNewPromoUnlimited(false)}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition ${
+                        !newPromoUnlimited
+                          ? "bg-[#C9A96E] text-[#0B0B0D] border-[#C9A96E]"
+                          : "bg-[#1A1A20] text-white/70 border-white/10"
+                      }`}
+                    >
+                      عدد محدود
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNewPromoUnlimited(true)}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition ${
+                        newPromoUnlimited
+                          ? "bg-[#C9A96E] text-[#0B0B0D] border-[#C9A96E]"
+                          : "bg-[#1A1A20] text-white/70 border-white/10"
+                      }`}
+                    >
+                      ∞ لا نهائي (حتى الحذف)
+                    </button>
+                  </div>
+
+                  {!newPromoUnlimited ? (
+                    <div className="pt-1">
+                      <label className="block text-[11px] text-white/55 mb-1">
+                        الحد الأقصى لعدد الزبائن (مثلاً: 1000)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={newPromoMaxUses}
+                        onChange={(e) => setNewPromoMaxUses(e.target.value)}
+                        className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm font-bold text-[#F4EFE6] outline-none focus:border-[#C9A96E]"
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-[#C9A96E]/85 bg-[#C9A96E]/10 border border-[#C9A96E]/25 rounded-xl px-3 py-2">
+                      ∞ سيبقى هذا الكود مفعّلاً بدون حد أقصى لعدد الطلبات إلى أن تقوم بحذفه أو إيقافه يدوياً.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingPromo || !newPromoCode.trim()}
+                className="w-full py-3 rounded-full bg-[#C9A96E] text-[#0B0B0D] font-bold text-sm disabled:opacity-50"
+              >
+                {savingPromo ? "جاري الحفظ..." : "+ إضافة وتفعيل الكود"}
+              </button>
+            </form>
+
+            {/* Active & Past Promo Codes List */}
+            <div className="lg:col-span-7 space-y-3">
+              {promos.length === 0 ? (
+                <div className="bg-[#121216] border border-white/10 rounded-3xl p-10 text-center space-y-2">
+                  <p className="text-sm font-bold text-[#F4EFE6]/70">لا توجد أكواد خصم مضافة بعد</p>
+                  <p className="text-xs text-white/45">
+                    أضف كوداً من النموذج ليتمكن الزبائن من استخدامه فوراً داخل السلة
+                  </p>
+                </div>
+              ) : (
+                promos.map((p) => {
+                  const exhausted = !p.unlimited && p.max_uses !== null && p.used_count >= p.max_uses;
+                  const isWorking = p.active && !exhausted;
+                  return (
+                    <div
+                      key={p.code}
+                      className="bg-[#121216] border border-white/10 rounded-2xl p-4 sm:p-5 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span
+                            dir="ltr"
+                            className="px-3 py-1 rounded-xl bg-[#C9A96E]/15 border border-[#C9A96E]/40 text-sm font-extrabold tracking-wider text-[#C9A96E] font-[family-name:var(--font-sans-lux)]"
+                          >
+                            {p.code}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-xs font-bold">
+                            -{p.discount_pct}%
+                          </span>
+                          {p.influencer && (
+                            <span className="text-xs text-white/70 font-medium">
+                              • {p.influencer}
+                            </span>
+                          )}
+                        </div>
+
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                            isWorking
+                              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                              : "bg-red-500/15 text-red-300 border border-red-500/30"
+                          }`}
+                        >
+                          {exhausted ? "اكتمل الحد" : p.active ? "شغّال الآن" : "متوقف"}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5 text-xs">
+                        <div className="rounded-xl bg-[#1A1A20] px-3 py-2">
+                          <span className="block text-[10px] text-white/45">عدد الاستخدامات</span>
+                          <span className="font-bold text-[#F4EFE6] font-[family-name:var(--font-sans-lux)]">
+                            {p.used_count} / {p.unlimited ? "∞ (لا نهائي)" : p.max_uses}
+                          </span>
+                        </div>
+                        <div className="rounded-xl bg-[#1A1A20] px-3 py-2">
+                          <span className="block text-[10px] text-white/45">إجمالي المبيعات عبر الكود</span>
+                          <span className="font-bold text-[#C9A96E] font-[family-name:var(--font-sans-lux)]">
+                            {Number(p.total_revenue || 0).toLocaleString()} دج
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => togglePromoActive(p.code)}
+                          className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition ${
+                            p.active
+                              ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                              : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                          }`}
+                        >
+                          {p.active ? "إيقاف مؤقت" : "إعادة التفعيل"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deletePromo(p.code)}
+                          className="px-3.5 py-1.5 rounded-full bg-red-500/15 text-red-300 border border-red-500/30 text-xs font-bold"
+                        >
+                          حذف الكود
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* TAB 4: PROFIT CALCULATOR & BEST SELLING */}
         {tab === "analytics" && (
           <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="bg-[#121216] border border-[#C9A96E]/25 rounded-3xl p-5 sm:p-6 space-y-4">
@@ -1196,7 +1488,7 @@ export default function AdminPage() {
           </section>
         )}
 
-        {/* TAB 4: VIP SUBSCRIBERS */}
+        {/* TAB 5: VIP SUBSCRIBERS */}
         {tab === "vip" && (
           <section className="bg-[#121216] border border-[#C9A96E]/20 rounded-3xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
@@ -1242,7 +1534,7 @@ export default function AdminPage() {
           </section>
         )}
 
-        {/* TAB 5: CATEGORIES */}
+        {/* TAB 6: CATEGORIES */}
         {tab === "storefront" && (
           <section className="bg-[#121216] border border-[#C9A96E]/20 rounded-3xl p-5 sm:p-6 space-y-3">
             <h2 className="text-sm font-bold text-[#C9A96E]">أقسام المتجر (بأي لغة)</h2>
@@ -1276,10 +1568,9 @@ export default function AdminPage() {
           </section>
         )}
 
-        {/* TAB 6: DELIVERY, ELECTRONIC PAYMENT & CURRENCIES */}
+        {/* TAB 7: DELIVERY, ELECTRONIC PAYMENT & CURRENCIES */}
         {tab === "settings" && (
           <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Left Column: Free Shipping, E-Pay & Exchange Rates */}
             <div className="space-y-4">
               <div className="bg-[#121216] border border-[#C9A96E]/20 rounded-3xl p-5 space-y-4">
                 <h2 className="text-sm font-bold text-[#C9A96E]">الشحن المجاني والدفع الإلكتروني</h2>
@@ -1336,7 +1627,6 @@ export default function AdminPage() {
                   </div>
                 )}
 
-                {/* 5 Currencies Exchange Rates */}
                 <div className="pt-2 border-t border-white/10 space-y-2.5">
                   <p className="text-xs font-bold text-[#C9A96E]">أسعار صرف العملات (قيمة 1 دج مقابل العملة):</p>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -1374,7 +1664,6 @@ export default function AdminPage() {
               </div>
             </div>
 
-            {/* Right Column: 58-Wilaya Delivery Rates */}
             <div className="bg-[#121216] border border-[#C9A96E]/20 rounded-3xl p-5 space-y-3">
               <h2 className="text-sm font-bold text-[#C9A96E]">أسعار التوصيل لـ 58 ولاية (دج)</h2>
 

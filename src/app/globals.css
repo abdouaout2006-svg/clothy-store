@@ -94,3 +94,125 @@ html {
 .animate-appear-void {
   animation: appearFromVoid 1.1s cubic-bezier(0.16, 1, 0.3, 1) 0.18s both;
 }
+
+/* Seasonal Glass Mannequin Continuous Loop Animations */
+@keyframes winterShiver {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  18% {
+    transform: translateY(-1.5px) rotate(-1.4deg);
+  }
+  24% {
+    transform: translateY(-1.5px) rotate(1.4deg);
+  }
+  30% {
+    transform: translateY(-1.5px) rotate(-1.1deg);
+  }
+  36% {
+    transform: translateY(-1px) rotate(0.9deg);
+  }
+  42% {
+    transform: translateY(0px) rotate(0deg);
+  }
+}
+
+@keyframes seasonFloat {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-4px) rotate(0.9deg);
+  }
+}
+
+@keyframes snowFall {
+  0% {
+    transform: translateY(-8px) translateX(0px);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  85% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(112px) translateX(6px);
+    opacity: 0;
+  }
+}
+
+@keyframes petalDrift {
+  0% {
+    transform: translateY(-6px) translateX(0px) rotate(0deg);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.8;
+  }
+  100% {
+    transform: translateY(108px) translateX(-8px) rotate(160deg);
+    opacity: 0;
+  }
+}
+
+@keyframes sunPulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: translateX(-50%) scale(0.95);
+  }
+  50% {
+    opacity: 0.85;
+    transform: translateX(-50%) scale(1.15);
+  }
+}
+
+@keyframes orbitSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-winter-shiver {
+  animation: winterShiver 2.8s ease-in-out infinite;
+}
+
+.animate-season-float {
+  animation: seasonFloat 4.2s ease-in-out infinite;
+}
+
+.animate-season-float-delayed {
+  animation: seasonFloat 4.2s ease-in-out 1.4s infinite;
+}
+
+.animate-snow-1 {
+  animation: snowFall 2.9s linear infinite;
+}
+
+.animate-snow-2 {
+  animation: snowFall 3.6s linear 0.9s infinite;
+}
+
+.animate-snow-3 {
+  animation: snowFall 3.2s linear 1.8s infinite;
+}
+
+.animate-petal-1 {
+  animation: petalDrift 4.4s ease-in-out infinite;
+}
+
+.animate-petal-2 {
+  animation: petalDrift 5.1s ease-in-out 1.7s infinite;
+}
+
+.animate-sun-pulse {
+  animation: sunPulse 3.6s ease-in-out infinite;
+}
+
+.animate-orbit-slow {
+  animation: orbitSpin 12s linear infinite;
+}

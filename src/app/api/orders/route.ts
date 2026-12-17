@@ -3,6 +3,7 @@ import { Resend } from "resend";
 import { supabaseAdmin } from "@/lib/supabase";
 import { isAdminAuthenticated } from "@/lib/auth";
 import { readStockConfig, writeStockConfig } from "@/app/api/stock/route";
+import { isPromoUsable, readPromos, writePromos } from "@/app/api/promos/route";
 
 export interface OrderItemInput {
   productId: string;
@@ -50,16 +51,50 @@ export async function POST(req: NextRequest) {
     const summarySize = items.length === 1 ? items[0].size : "متعدد";
     const singleProdId = items.length === 1 && items[0].productId ? items[0].productId : null;
 
+    const subtotal = items.reduce(
+      (s, it) => s + (Number(it.price) || 0) * (Number(it.quantity) || 1),
+      0
+    );
+    const shippingFee = Math.max(0, Number(body.shippingFee) || 0);
+
     const paymentMethod = body.paymentMethod === "epay" ? "epay" : "cod";
-    const discountPct = Number(body.discountPct) || 0;
-    const discountAmount = Number(body.discountAmount) || 0;
+    const epayDiscountPct = paymentMethod === "epay" ? Math.max(0, Number(body.discountPct) || 0) : 0;
+    const epayDiscountAmount = Math.round((subtotal * epayDiscountPct) / 100);
+
+    // Server-side Promo Code validation & usage tracking
+    const rawPromo = typeof body.promoCode === "string" ? body.promoCode.trim().toUpperCase() : "";
+    let appliedPromoCode = "";
+    let promoDiscPct = 0;
+    let promoDiscAmt = 0;
+    let promosList = null;
+
+    if (rawPromo) {
+      promosList = await readPromos();
+      const promoIdx = promosList.findIndex((p) => p.code === rawPromo);
+      if (promoIdx >= 0 && isPromoUsable(promosList[promoIdx])) {
+        appliedPromoCode = promosList[promoIdx].code;
+        promoDiscPct = promosList[promoIdx].discount_pct;
+        promoDiscAmt = Math.round((subtotal * promoDiscPct) / 100);
+      }
+    }
+
+    const totalDiscountAmount = epayDiscountAmount + promoDiscAmt;
+    const computedFinalTotal = Math.max(0, subtotal - totalDiscountAmount + shippingFee);
+    const finalTotal =
+      typeof body.totalPrice === "number" && body.totalPrice >= 0
+        ? Math.round(body.totalPrice)
+        : computedFinalTotal;
+
     const note = typeof body.note === "string" ? body.note.trim() : "";
     const receiptUrl = typeof body.receiptUrl === "string" ? body.receiptUrl.trim() : "";
 
     const metaPayload = JSON.stringify({
       pay: paymentMethod,
-      discPct: discountPct,
-      discAmt: discountAmount,
+      discPct: epayDiscountPct,
+      discAmt: epayDiscountAmount,
+      promoCode: appliedPromoCode,
+      promoDiscPct,
+      promoDiscAmt,
       note,
       receipt: receiptUrl,
       locationNote: "",
@@ -88,14 +123,29 @@ export async function POST(req: NextRequest) {
         size: summarySize,
         color: metaPayload,
         quantity: totalQty,
-        shipping_fee: Number(body.shippingFee) || 0,
-        total_price: Number(body.totalPrice) || 0,
+        shipping_fee: shippingFee,
+        total_price: finalTotal,
         status: "pending"
       })
       .select()
       .single();
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+    // Update promo usage count and attributed revenue
+    if (appliedPromoCode && promosList) {
+      try {
+        const idx = promosList.findIndex((p) => p.code === appliedPromoCode);
+        if (idx >= 0) {
+          promosList[idx] = {
+            ...promosList[idx],
+            used_count: promosList[idx].used_count + 1,
+            total_revenue: promosList[idx].total_revenue + finalTotal
+          };
+          await writePromos(promosList);
+        }
+      } catch {}
+    }
 
     if (process.env.RESEND_API_KEY && process.env.ADMIN_EMAIL) {
       const resend = new Resend(process.env.RESEND_API_KEY);
@@ -110,20 +160,21 @@ export async function POST(req: NextRequest) {
       await resend.emails.send({
         from: process.env.EMAIL_FROM || "CLOTHY STORE <onboarding@resend.dev>",
         to: process.env.ADMIN_EMAIL,
-        subject: `طلب جديد #${orderCode} — ${body.customerName} (${Number(body.totalPrice).toLocaleString()} دج)`,
+        subject: `طلب جديد #${orderCode} — ${body.customerName} (${finalTotal.toLocaleString()} دج)`,
         html: `
           <div dir="rtl" style="font-family: Arial, sans-serif; padding: 16px;">
             <h2>طلب جديد في CLOTHY STORE (#${orderCode})</h2>
             <p><strong>العميل:</strong> ${body.customerName}</p>
             <p><strong>الهاتف:</strong> ${body.phone}</p>
             <p><strong>الولاية والبلدية:</strong> ${body.wilaya} — ${body.commune}</p>
-            <p><strong>نوع التوصيل:</strong> ${body.deliveryType === "home" ? "للمنزل" : "للمكتب (Stop Desk)"} (${Number(body.shippingFee) === 0 ? "مجاني" : `${body.shippingFee} دج`})</p>
-            <p><strong>طريقة الدفع:</strong> ${paymentMethod === "epay" ? `دفع إلكتروني (-${discountPct}%)` : "الدفع عند الاستلام"}</p>
+            <p><strong>نوع التوصيل:</strong> ${body.deliveryType === "home" ? "للمنزل" : "للمكتب (Stop Desk)"} (${shippingFee === 0 ? "مجاني" : `${shippingFee} دج`})</p>
+            <p><strong>طريقة الدفع:</strong> ${paymentMethod === "epay" ? `دفع إلكتروني (-${epayDiscountPct}%)` : "الدفع عند الاستلام"}</p>
+            ${appliedPromoCode ? `<p><strong>كود الخصم:</strong> ${appliedPromoCode} (-${promoDiscPct}% / -${promoDiscAmt.toLocaleString()} دج)</p>` : ""}
             ${note ? `<p><strong>ملاحظة العميل:</strong> ${note}</p>` : ""}
             ${receiptUrl ? `<p><strong>وصل الدفع:</strong> <a href="${receiptUrl}">عرض الصورة</a></p>` : ""}
             <hr />
             <ul>${itemsHtml}</ul>
-            <p><strong>الإجمالي النهائي:</strong> ${Number(body.totalPrice).toLocaleString()} دج</p>
+            <p><strong>الإجمالي النهائي:</strong> ${finalTotal.toLocaleString()} دج</p>
           </div>
         `
       });
@@ -195,7 +246,6 @@ export async function PATCH(req: NextRequest) {
       if (stockChanged) {
         await writeStockConfig(stockCfg);
 
-        // Sync product sizes ("!SIZE" when 0) and in_stock (false if all tracked sizes hit 0)
         for (const prodId of touchedProducts) {
           const { data: prod } = await supabaseAdmin
             .from("products")

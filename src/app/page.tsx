@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { WILAYAS } from "@/lib/wilayas";
 import { CURRENCIES, CurrencyCode, LANGUAGES, Lang, TRANSLATIONS } from "@/lib/i18n";
+import SeasonalMannequins from "@/components/SeasonalMannequins";
 
 interface Product {
   id: string;
@@ -120,6 +121,7 @@ export default function HomePage() {
   const [cat, setCat] = useState("ALL");
   const [selected, setSelected] = useState<Product | null>(null);
   const [imgIdx, setImgIdx] = useState(0);
+  const [viewMode, setViewMode] = useState<"2d" | "360">("2d");
   const [touchX, setTouchX] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -151,7 +153,9 @@ export default function HomePage() {
   const [ripCopied, setRipCopied] = useState(false);
   const [note, setNote] = useState("");
   const [promoCode, setPromoCode] = useState("");
-  const [promoMsg, setPromoMsg] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState<{ code: string; pct: number } | null>(null);
+  const [checkingPromo, setCheckingPromo] = useState(false);
+  const [promoErr, setPromoErr] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [orderDone, setOrderDone] = useState<{ code: string; totalDzd: number } | null>(null);
   const [error, setError] = useState("");
@@ -246,6 +250,7 @@ export default function HomePage() {
   function openProduct(p: Product) {
     setSelected(p);
     setImgIdx(0);
+    setViewMode("2d");
     const firstAvail = (p.sizes || []).find((s) => !s.startsWith("!")) || "";
     setQty(1);
     setPieceSizes([firstAvail]);
@@ -380,8 +385,10 @@ export default function HomePage() {
     const shipping = getShippingFee(subtotal, wilaya, deliveryType);
     const discPct = paymentMethod === "epay" && cfg.epay_enabled ? cfg.epay_discount_pct : 0;
     const discountAmount = Math.round((subtotal * discPct) / 100);
-    const finalTotal = Math.max(0, subtotal - discountAmount + shipping);
-    return { shipping, discPct, discountAmount, finalTotal };
+    const promoPct = appliedPromo ? appliedPromo.pct : 0;
+    const promoAmount = Math.round((subtotal * promoPct) / 100);
+    const finalTotal = Math.max(0, subtotal - discountAmount - promoAmount + shipping);
+    return { shipping, discPct, discountAmount, promoPct, promoAmount, finalTotal };
   }
 
   async function handleReceiptUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -407,10 +414,32 @@ export default function HomePage() {
     setTimeout(() => setRipCopied(false), 2000);
   }
 
-  function handleApplyPromo() {
-    if (!promoCode.trim()) return;
-    setPromoMsg(t.promoInvalid);
-    setTimeout(() => setPromoMsg(""), 3000);
+  async function handleApplyPromo() {
+    const clean = promoCode.trim().toUpperCase();
+    if (!clean) return;
+    setCheckingPromo(true);
+    setPromoErr("");
+    try {
+      const res = await fetch(`/api/promos?code=${encodeURIComponent(clean)}`);
+      const data = await res.json();
+      if (res.ok && data?.valid && typeof data.discount_pct === "number") {
+        setAppliedPromo({ code: data.code, pct: data.discount_pct });
+        setPromoCode(data.code);
+      } else {
+        setAppliedPromo(null);
+        setPromoErr(t.promoInvalid);
+      }
+    } catch {
+      setPromoErr(t.promoInvalid);
+    } finally {
+      setCheckingPromo(false);
+    }
+  }
+
+  function removePromo() {
+    setAppliedPromo(null);
+    setPromoCode("");
+    setPromoErr("");
   }
 
   async function handleVipSubmit(e: React.FormEvent) {
@@ -457,6 +486,7 @@ export default function HomePage() {
           paymentMethod,
           discountPct: discPct,
           discountAmount,
+          promoCode: appliedPromo?.code || "",
           receiptUrl,
           note: note.trim(),
           shippingFee: shipping,
@@ -476,7 +506,8 @@ export default function HomePage() {
       setNote("");
       setReceiptUrl("");
       setPromoCode("");
-      setPromoMsg("");
+      setAppliedPromo(null);
+      setPromoErr("");
       if (isCartOrder) persistCart([]);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Error");
@@ -487,7 +518,8 @@ export default function HomePage() {
 
   function renderCheckoutForm(items: CartItem[], isCartOrder: boolean) {
     const subtotal = items.reduce((s, it) => s + it.price * it.quantity, 0);
-    const { shipping, discPct, discountAmount, finalTotal } = computeTotals(subtotal);
+    const { shipping, discPct, discountAmount, promoPct, promoAmount, finalTotal } =
+      computeTotals(subtotal);
     const homeFee = getShippingFee(subtotal, wilaya, "home");
     const deskFee = getShippingFee(subtotal, wilaya, "desk");
 
@@ -621,25 +653,44 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Neutral Promo Code Box inside Checkout */}
+        {/* Active Influencer Promo Code Input */}
         <div className="space-y-1.5">
-          <div className="flex gap-2">
-            <input
-              value={promoCode}
-              onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
-              placeholder={t.promoPlaceholder}
-              dir="ltr"
-              className="flex-1 rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-xs tracking-wider uppercase text-[#F4EFE6] placeholder:text-white/35 focus:border-[#C9A96E] outline-none font-[family-name:var(--font-sans-lux)]"
-            />
-            <button
-              type="button"
-              onClick={handleApplyPromo}
-              className="px-4 py-2.5 rounded-xl bg-[#1A1A20] border border-[#C9A96E]/40 text-[#C9A96E] text-xs font-bold hover:bg-[#C9A96E]/15 transition shrink-0"
-            >
-              {t.promoApply}
-            </button>
-          </div>
-          {promoMsg && <p className="text-[11px] text-amber-300/90 px-1">{promoMsg}</p>}
+          {appliedPromo ? (
+            <div className="flex items-center justify-between rounded-xl bg-emerald-500/10 border border-emerald-500/35 px-3.5 py-2.5 text-xs">
+              <span className="font-bold text-emerald-300">
+                ✓ {appliedPromo.code} — {t.promoApplied.replace("{pct}", String(appliedPromo.pct))}
+              </span>
+              <button
+                type="button"
+                onClick={removePromo}
+                className="text-[11px] text-white/60 hover:text-red-300 underline"
+              >
+                {t.promoRemove}
+              </button>
+            </div>
+          ) : (
+            <div className="flex gap-2">
+              <input
+                value={promoCode}
+                onChange={(e) => {
+                  setPromoCode(e.target.value.toUpperCase());
+                  if (promoErr) setPromoErr("");
+                }}
+                placeholder={t.promoPlaceholder}
+                dir="ltr"
+                className="flex-1 rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-xs tracking-wider uppercase text-[#F4EFE6] placeholder:text-white/35 focus:border-[#C9A96E] outline-none font-[family-name:var(--font-sans-lux)]"
+              />
+              <button
+                type="button"
+                disabled={checkingPromo || !promoCode.trim()}
+                onClick={handleApplyPromo}
+                className="px-4 py-2.5 rounded-xl bg-[#1A1A20] border border-[#C9A96E]/40 text-[#C9A96E] text-xs font-bold hover:bg-[#C9A96E]/15 transition shrink-0 disabled:opacity-45"
+              >
+                {checkingPromo ? "..." : t.promoApply}
+              </button>
+            </div>
+          )}
+          {promoErr && <p className="text-[11px] text-red-400 px-1">{promoErr}</p>}
         </div>
 
         <textarea
@@ -665,6 +716,12 @@ export default function HomePage() {
             <div className="flex justify-between text-emerald-400">
               <span>{t.epayDiscount} (-{discPct}%)</span>
               <span>-{formatMoney(discountAmount)}</span>
+            </div>
+          )}
+          {promoAmount > 0 && appliedPromo && (
+            <div className="flex justify-between text-emerald-400">
+              <span>{t.promoDiscount} ({appliedPromo.code} -{promoPct}%)</span>
+              <span>-{formatMoney(promoAmount)}</span>
             </div>
           )}
           <div className="flex justify-between pt-1.5 border-t border-white/10 text-sm font-bold text-[#C9A96E]">
@@ -732,7 +789,7 @@ export default function HomePage() {
         </div>
       </div>
 
-      {/* Sticky Glass Header — Widescreen PC & Mobile */}
+      {/* Sticky Glass Header */}
       <header className="sticky top-0 z-30 backdrop-blur-xl bg-[#0B0B0D]/85 border-b border-[#C9A96E]/20">
         <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-3.5 grid grid-cols-3 items-center">
           <div className="flex items-center gap-2.5">
@@ -867,8 +924,8 @@ export default function HomePage() {
         </div>
       </header>
 
-      {/* Luxury Editorial Hero */}
-      <section className="relative min-h-[56vh] sm:min-h-[65vh] lg:min-h-[72vh] flex items-center justify-center overflow-hidden border-b border-white/5 px-5 py-16">
+      {/* Luxury Editorial Hero + 4 Seasonal Glass Mannequins Showcase */}
+      <section className="relative flex flex-col items-center justify-center overflow-hidden border-b border-white/5 px-4 pt-12 pb-8 sm:pt-16 sm:pb-10">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_rgba(201,169,110,0.14)_0%,_rgba(11,11,13,1)_70%)] pointer-events-none" />
         <img
           src="/logo.webp"
@@ -877,7 +934,7 @@ export default function HomePage() {
           className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-72 sm:w-96 lg:w-[460px] opacity-[0.045] pointer-events-none select-none"
         />
 
-        <div className="relative z-10 max-w-5xl mx-auto text-center space-y-6">
+        <div className="relative z-10 w-full max-w-5xl mx-auto text-center space-y-5">
           <div className="space-y-1.5" dir="ltr">
             <div className="animate-swoosh-left flex items-center justify-center">
               <img
@@ -896,35 +953,45 @@ export default function HomePage() {
             </div>
           </div>
 
-          <div className="animate-appear-void space-y-3 pt-2">
+          <div className="animate-appear-void space-y-3 pt-1">
             <h1 className="text-2xl sm:text-4xl lg:text-5xl font-bold text-[#F4EFE6]/95 leading-snug">
               {t.heroTitle}
             </h1>
             <p className="text-xs sm:text-sm lg:text-base text-[#F4EFE6]/60 max-w-lg mx-auto leading-relaxed">
               {t.heroSubtitle}
             </p>
-            <div className="pt-3 flex flex-wrap items-center justify-center gap-3">
+            <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
               <a
                 href="#collection"
-                className="inline-flex items-center gap-2.5 px-8 py-3.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs sm:text-sm font-bold tracking-wide shadow-[0_12px_32px_rgba(201,169,110,0.28)] hover:bg-[#d8ba82] active:scale-[0.98] transition"
+                className="inline-flex items-center gap-2.5 px-7 py-3 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs sm:text-sm font-bold tracking-wide shadow-[0_12px_32px_rgba(201,169,110,0.28)] hover:bg-[#d8ba82] active:scale-[0.98] transition"
               >
                 <span>{t.heroCta}</span>
                 <span aria-hidden="true">↓</span>
               </a>
               <a
                 href="/track"
-                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-[#141418]/90 border border-[#C9A96E]/35 text-[#C9A96E] text-xs sm:text-sm font-bold hover:bg-[#C9A96E]/15 transition"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#141418]/90 border border-[#C9A96E]/35 text-[#C9A96E] text-xs sm:text-sm font-bold hover:bg-[#C9A96E]/15 transition"
               >
                 <span>📦</span>
                 <span>{t.trackOrderNav}</span>
               </a>
             </div>
+
+            {/* 4 Faceless Translucent Glass Mannequins (Winter, Spring, Summer, Autumn) */}
+            <SeasonalMannequins
+              labels={{
+                winter: t.seasonWinter,
+                spring: t.seasonSpring,
+                summer: t.seasonSummer,
+                autumn: t.seasonAutumn
+              }}
+            />
           </div>
         </div>
       </section>
 
-      {/* Full-Width Widescreen Collection Section */}
-      <main id="collection" className="w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 pt-10 pb-16">
+      {/* Full-Width Widescreen Collection Section (Shifted cleanly below the 4 Seasonal Mannequins) */}
+      <main id="collection" className="w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 pt-11 pb-16">
         <div className="flex items-center justify-between gap-3 mb-7">
           <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
             <button
@@ -1127,7 +1194,7 @@ export default function HomePage() {
         </div>
       </footer>
 
-      {/* Product Showcase Modal — Mobile Bottom Sheet + Widescreen PC 2-Column Split */}
+      {/* Product Showcase Modal — 2D Gallery + 360° Empty Studio Tab + Per-Piece Size Selector */}
       {selected && (
         <div
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end lg:items-center justify-center p-0 lg:p-6"
@@ -1137,71 +1204,130 @@ export default function HomePage() {
             className="bg-[#121216] border border-[#C9A96E]/25 w-full lg:max-w-5xl lg:rounded-3xl rounded-t-3xl max-h-[94vh] overflow-y-auto shadow-2xl lg:grid lg:grid-cols-12"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Left/Top Gallery Column */}
+            {/* Left/Top Gallery Column with 2D / 360° Switcher */}
             <div className="lg:col-span-6 lg:border-e lg:border-white/10 lg:flex lg:flex-col lg:justify-between bg-[#0B0B0D]">
               <div
                 className="relative aspect-[3/4] sm:aspect-[4/3] lg:aspect-[4/5] bg-[#0B0B0D] overflow-hidden rounded-t-3xl lg:rounded-tr-none lg:rounded-tl-3xl"
                 onTouchStart={(e) => setTouchX(e.touches[0].clientX)}
                 onTouchEnd={(e) => {
-                  if (touchX === null || imgs.length < 2) return;
+                  if (viewMode !== "2d" || touchX === null || imgs.length < 2) return;
                   const diff = e.changedTouches[0].clientX - touchX;
                   if (diff > 40) setImgIdx((i) => (i - 1 + imgs.length) % imgs.length);
                   else if (diff < -40) setImgIdx((i) => (i + 1) % imgs.length);
                   setTouchX(null);
                 }}
               >
-                {imgs[imgIdx] ? (
-                  <img src={imgs[imgIdx]} alt={selected.name} className="w-full h-full object-cover" />
+                {viewMode === "2d" ? (
+                  <>
+                    {imgs[imgIdx] ? (
+                      <img src={imgs[imgIdx]} alt={selected.name} className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-white/30">{t.noImage}</div>
+                    )}
+
+                    {imgs.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setImgIdx((i) => (i - 1 + imgs.length) % imgs.length)}
+                          className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center"
+                        >
+                          ‹
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setImgIdx((i) => (i + 1) % imgs.length)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center"
+                        >
+                          ›
+                        </button>
+                        <div className="absolute bottom-3 inset-x-0 flex justify-center gap-1.5">
+                          {imgs.map((_, i) => (
+                            <button
+                              key={i}
+                              type="button"
+                              onClick={() => setImgIdx(i)}
+                              className={`h-1.5 rounded-full transition-all ${
+                                i === imgIdx ? "w-6 bg-[#C9A96E]" : "w-1.5 bg-white/45"
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </>
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-white/30">{t.noImage}</div>
+                  /* Empty Luxury 360° Studio Stage Ready for Stage 6 Outfit Models */
+                  <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center relative bg-[radial-gradient(circle_at_center,_rgba(201,169,110,0.16)_0%,_rgba(11,11,13,1)_72%)]">
+                    <div className="relative w-44 h-44 sm:w-52 sm:h-52 flex items-center justify-center">
+                      {/* Rotating Golden Orbital Ring */}
+                      <div className="animate-orbit-slow absolute inset-0 rounded-full border border-dashed border-[#C9A96E]/45" />
+                      <div className="absolute inset-4 rounded-full border border-[#C9A96E]/20" />
+
+                      {/* Empty Translucent Glass Pedestal Silhouette */}
+                      <div className="flex flex-col items-center justify-center space-y-2">
+                        <div className="w-12 h-12 rounded-full bg-[#C9A96E]/10 border border-[#C9A96E]/35 flex items-center justify-center text-sm font-bold text-[#C9A96E] font-[family-name:var(--font-sans-lux)]">
+                          360°
+                        </div>
+                        <div className="w-24 h-1.5 rounded-full bg-gradient-to-r from-transparent via-[#C9A96E]/60 to-transparent" />
+                      </div>
+                    </div>
+
+                    <p className="mt-4 text-xs sm:text-sm font-bold text-[#C9A96E] tracking-wide">
+                      {t.studio360Title}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[#F4EFE6]/55 max-w-xs">
+                      {t.studio360Sub}
+                    </p>
+                  </div>
                 )}
 
+                {/* Close Button */}
                 <button
                   onClick={() => setSelected(null)}
-                  className="absolute top-3.5 left-3.5 w-9 h-9 rounded-full bg-black/65 backdrop-blur-md text-white flex items-center justify-center text-sm hover:bg-black"
+                  className="absolute top-3.5 left-3.5 z-10 w-9 h-9 rounded-full bg-black/65 backdrop-blur-md text-white flex items-center justify-center text-sm hover:bg-black"
                 >
                   ✕
                 </button>
 
+                {/* 2D Photos / 360° Switcher Pill Right Next to Gallery */}
+                <div
+                  dir="ltr"
+                  className="absolute top-3.5 left-1/2 -translate-x-1/2 z-10 inline-flex items-center rounded-full bg-black/70 backdrop-blur-md border border-[#C9A96E]/35 p-0.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("2d")}
+                    className={`px-3 py-1 rounded-full text-[11px] font-bold transition ${
+                      viewMode === "2d"
+                        ? "bg-[#C9A96E] text-[#0B0B0D]"
+                        : "text-[#F4EFE6]/75 hover:text-white"
+                    }`}
+                  >
+                    {t.viewPhotos}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("360")}
+                    className={`px-3 py-1 rounded-full text-[11px] font-bold transition flex items-center gap-1 font-[family-name:var(--font-sans-lux)] ${
+                      viewMode === "360"
+                        ? "bg-[#C9A96E] text-[#0B0B0D]"
+                        : "text-[#C9A96E] hover:text-white"
+                    }`}
+                  >
+                    <span>↻</span>
+                    <span>{t.view360}</span>
+                  </button>
+                </div>
+
                 {!selected.in_stock && (
-                  <span className="absolute top-3.5 right-3.5 px-3.5 py-1 rounded-full bg-red-600 text-white text-xs font-bold tracking-wider uppercase">
+                  <span className="absolute top-3.5 right-3.5 z-10 px-3.5 py-1 rounded-full bg-red-600 text-white text-xs font-bold tracking-wider uppercase">
                     SOLD OUT
                   </span>
                 )}
-
-                {imgs.length > 1 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setImgIdx((i) => (i - 1 + imgs.length) % imgs.length)}
-                      className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center"
-                    >
-                      ‹
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setImgIdx((i) => (i + 1) % imgs.length)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center"
-                    >
-                      ›
-                    </button>
-                    <div className="absolute bottom-3 inset-x-0 flex justify-center gap-1.5">
-                      {imgs.map((_, i) => (
-                        <button
-                          key={i}
-                          type="button"
-                          onClick={() => setImgIdx(i)}
-                          className={`h-1.5 rounded-full transition-all ${
-                            i === imgIdx ? "w-6 bg-[#C9A96E]" : "w-1.5 bg-white/45"
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  </>
-                )}
               </div>
 
-              {imgs.length > 1 && (
+              {viewMode === "2d" && imgs.length > 1 && (
                 <div className="flex gap-2 px-5 py-3 overflow-x-auto no-scrollbar bg-[#121216]">
                   {imgs.map((src, i) => (
                     <button
@@ -1461,7 +1587,7 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Cart & Checkout Drawer — Mobile Sheet + Wide PC Drawer */}
+      {/* Cart & Checkout Drawer */}
       {cartOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
