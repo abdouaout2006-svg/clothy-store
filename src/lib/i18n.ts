@@ -10,44 +10,66 @@ export const LANGUAGES: { code: Lang; label: string; short: string; dir: "rtl" |
   { code: "zh", label: "中文", short: "ZH", dir: "ltr" }
 ];
 
-export const TRANSLATIONS: Record<
-  Lang,
-  {
-    marquee: string;
-    heroTitle: string;
-    heroSubtitle: string;
-    heroCta: string;
-    all: string;
-    pieces: string;
-    emptyCat: string;
-    noImage: string;
-    featured: string;
-    soldOutMsg: string;
-    chooseSize: string;
-    qty: string;
-    fullName: string;
-    phone: string;
-    commune: string;
-    homeDelivery: string;
-    deskDelivery: string;
-    confirmOrder: string;
-    submitting: string;
-    orderSuccess: string;
-    orderCode: string;
-    totalCod: string;
-    backToStore: string;
-    errSize: string;
-    errFields: string;
-    trust1Title: string;
-    trust1Sub: string;
-    trust2Title: string;
-    trust2Sub: string;
-    trust3Title: string;
-    trust3Sub: string;
-    footerSub: string;
-    currency: string;
-  }
-> = {
+export interface TranslationDict {
+  marquee: string;
+  heroTitle: string;
+  heroSubtitle: string;
+  heroCta: string;
+  all: string;
+  pieces: string;
+  emptyCat: string;
+  noImage: string;
+  featured: string;
+  soldOutMsg: string;
+  chooseSize: string;
+  qty: string;
+  buyNow: string;
+  addToCart: string;
+  addedToCart: string;
+  cartTitle: string;
+  cartEmpty: string;
+  freeShipAway: string;
+  freeShipUnlocked: string;
+  free: string;
+  subtotal: string;
+  shippingFee: string;
+  epayDiscount: string;
+  finalTotal: string;
+  paymentMethod: string;
+  payCod: string;
+  payEpay: string;
+  epayOff: string;
+  ripLabel: string;
+  copyRip: string;
+  copied: string;
+  uploadReceipt: string;
+  uploadingReceipt: string;
+  receiptUploaded: string;
+  notePlaceholder: string;
+  fullName: string;
+  phone: string;
+  commune: string;
+  homeDelivery: string;
+  deskDelivery: string;
+  confirmOrder: string;
+  submitting: string;
+  orderSuccess: string;
+  orderCode: string;
+  totalCod: string;
+  backToStore: string;
+  errSize: string;
+  errFields: string;
+  trust1Title: string;
+  trust1Sub: string;
+  trust2Title: string;
+  trust2Sub: string;
+  trust3Title: string;
+  trust3Sub: string;
+  footerSub: string;
+  currency: string;
+}
+
+export const TRANSLATIONS: Record<Lang, TranslationDict> = {
   ar: {
     marquee: "أهلاً بك في CLOTHY STORE  •  حيث تلتقي الأناقة بالفخامة  •  تصاميم حصرية  •  جودة استثنائية",
     heroTitle: "فخامة التفاصيل في كل قطعة",
@@ -61,26 +83,49 @@ export const TRANSLATIONS: Record<
     soldOutMsg: "نفدت الكمية بالكامل — SOLD OUT",
     chooseSize: "اختر المقاس",
     qty: "الكمية",
+    buyNow: "إكمال الطلب الآن",
+    addToCart: "إضافة للسلة ومواصلة التسوق",
+    addedToCart: "تمت الإضافة للسلة ✓",
+    cartTitle: "سلة التسوق",
+    cartEmpty: "سلتك فارغة حالياً",
+    freeShipAway: "أضف {amount} للحصول على توصيل مجاني!",
+    freeShipUnlocked: "تهانينا! حصلت على توصيل مجاني",
+    free: "مجاني",
+    subtotal: "سعر المنتجات",
+    shippingFee: "رسوم التوصيل",
+    epayDiscount: "خصم الدفع الإلكتروني",
+    finalTotal: "الإجمالي النهائي",
+    paymentMethod: "طريقة الدفع",
+    payCod: "الدفع عند الاستلام",
+    payEpay: "BaridiMob / الذهبية",
+    epayOff: "خصم",
+    ripLabel: "رقم RIP / CCP للتحويل:",
+    copyRip: "نسخ",
+    copied: "تم النسخ ✓",
+    uploadReceipt: "إرفاق صورة وصل الدفع (اختياري)",
+    uploadingReceipt: "جاري رفع الوصل...",
+    receiptUploaded: "تم إرفاق الوصل ✓",
+    notePlaceholder: "ملاحظة إضافية (اختياري)",
     fullName: "الاسم واللقب",
     phone: "رقم الهاتف (05 / 06 / 07)",
     commune: "البلدية / العنوان",
     homeDelivery: "توصيل للمنزل",
-    deskDelivery: "مكتب التوصيل (Stop Desk)",
+    deskDelivery: "مكتب التوصيل",
     confirmOrder: "تأكيد الطلب",
     submitting: "جاري تأكيد الطلب...",
     orderSuccess: "تم تأكيد طلبك بنجاح!",
     orderCode: "رقم الطلب",
-    totalCod: "المجموع عند الاستلام",
+    totalCod: "الإجمالي",
     backToStore: "العودة للمتجر",
     errSize: "يرجى اختيار مقاس متوفر",
     errFields: "يرجى ملء جميع البيانات المطلوبة",
-    trust1Title: "توصيل سريع لـ 58 ولاية",
+    trust1Title: "توصيل سريع",
     trust1Sub: "للمنزل أو لمكتب التوصيل",
-    trust2Title: "الدفع عند الاستلام",
-    trust2Sub: "اطلب بكل ثقة وأمان",
+    trust2Title: "الدفع عند الاستلام أو إلكترونياً",
+    trust2Sub: "اطلب كاش بأمان أو استفد من خصم الدفع الإلكتروني",
     trust3Title: "جودة وتغليف فاخر",
     trust3Sub: "مراجعة دقيقة لكل قطعة",
-    footerSub: "الجزائر — التوصيل لجميع الولايات",
+    footerSub: "CLOTHY STORE — الفخامة العصرية",
     currency: "دج"
   },
   fr: {
@@ -96,26 +141,49 @@ export const TRANSLATIONS: Record<
     soldOutMsg: "Rupture de stock — SOLD OUT",
     chooseSize: "Choisir la taille",
     qty: "Quantité",
+    buyNow: "Commander maintenant",
+    addToCart: "Ajouter au panier et continuer",
+    addedToCart: "Ajouté au panier ✓",
+    cartTitle: "Votre Panier",
+    cartEmpty: "Votre panier est vide",
+    freeShipAway: "Ajoutez {amount} pour la livraison gratuite !",
+    freeShipUnlocked: "Félicitations ! Livraison gratuite débloquée",
+    free: "Gratuit",
+    subtotal: "Sous-total",
+    shippingFee: "Frais de livraison",
+    epayDiscount: "Remise paiement en ligne",
+    finalTotal: "Total final",
+    paymentMethod: "Mode de paiement",
+    payCod: "Paiement à la livraison",
+    payEpay: "BaridiMob / Edahabia",
+    epayOff: "Remise",
+    ripLabel: "Numéro RIP / CCP :",
+    copyRip: "Copier",
+    copied: "Copié ✓",
+    uploadReceipt: "Joindre le reçu de paiement (optionnel)",
+    uploadingReceipt: "Envoi en cours...",
+    receiptUploaded: "Reçu joint ✓",
+    notePlaceholder: "Note supplémentaire (optionnel)",
     fullName: "Nom et Prénom",
     phone: "Téléphone (05 / 06 / 07)",
     commune: "Commune / Adresse",
-    homeDelivery: "Livraison à domicile",
-    deskDelivery: "Point relais (Stop Desk)",
+    homeDelivery: "À domicile",
+    deskDelivery: "Stop Desk",
     confirmOrder: "Confirmer la commande",
     submitting: "Confirmation en cours...",
     orderSuccess: "Commande confirmée avec succès !",
     orderCode: "Code de commande",
-    totalCod: "Total à la livraison",
+    totalCod: "Total",
     backToStore: "Retour à la boutique",
     errSize: "Veuillez choisir une taille disponible",
     errFields: "Veuillez remplir tous les champs requis",
-    trust1Title: "Livraison 58 Wilayas",
+    trust1Title: "Livraison Express",
     trust1Sub: "À domicile ou en Stop Desk",
-    trust2Title: "Paiement à la livraison",
-    trust2Sub: "Commandez en toute confiance",
+    trust2Title: "Cash ou Paiement en ligne",
+    trust2Sub: "Payez à la livraison ou profitez d'une remise en ligne",
     trust3Title: "Qualité & Emballage Luxe",
     trust3Sub: "Contrôle minutieux de chaque pièce",
-    footerSub: "Algérie — Livraison nationale",
+    footerSub: "CLOTHY STORE — Luxe Contemporain",
     currency: "DA"
   },
   en: {
@@ -131,26 +199,49 @@ export const TRANSLATIONS: Record<
     soldOutMsg: "Sold Out — Unavailable",
     chooseSize: "Select Size",
     qty: "Quantity",
+    buyNow: "Complete Order Now",
+    addToCart: "Add to Cart & Keep Shopping",
+    addedToCart: "Added to Cart ✓",
+    cartTitle: "Shopping Cart",
+    cartEmpty: "Your cart is currently empty",
+    freeShipAway: "Add {amount} more for FREE shipping!",
+    freeShipUnlocked: "Congratulations! Free shipping unlocked",
+    free: "Free",
+    subtotal: "Subtotal",
+    shippingFee: "Shipping Fee",
+    epayDiscount: "Online Payment Discount",
+    finalTotal: "Final Total",
+    paymentMethod: "Payment Method",
+    payCod: "Cash on Delivery",
+    payEpay: "BaridiMob / Edahabia",
+    epayOff: "OFF",
+    ripLabel: "Transfer RIP / CCP:",
+    copyRip: "Copy",
+    copied: "Copied ✓",
+    uploadReceipt: "Attach payment receipt (optional)",
+    uploadingReceipt: "Uploading...",
+    receiptUploaded: "Receipt attached ✓",
+    notePlaceholder: "Order note (optional)",
     fullName: "Full Name",
     phone: "Phone Number",
     commune: "City / Address",
     homeDelivery: "Home Delivery",
-    deskDelivery: "Pickup Desk (Stop Desk)",
+    deskDelivery: "Stop Desk",
     confirmOrder: "Place Order",
     submitting: "Confirming order...",
     orderSuccess: "Order confirmed successfully!",
     orderCode: "Order Code",
-    totalCod: "Cash on Delivery Total",
+    totalCod: "Total",
     backToStore: "Back to Store",
     errSize: "Please select an available size",
     errFields: "Please fill in all required fields",
-    trust1Title: "58 Wilayas Delivery",
+    trust1Title: "Express Delivery",
     trust1Sub: "To your door or pickup desk",
-    trust2Title: "Cash on Delivery",
-    trust2Sub: "Order with complete peace of mind",
+    trust2Title: "Cash or Online Payment",
+    trust2Sub: "Pay on delivery or save with online payment",
     trust3Title: "Luxury Packaging",
     trust3Sub: "Inspected before dispatch",
-    footerSub: "Algeria — Nationwide Delivery",
+    footerSub: "CLOTHY STORE — Contemporary Luxury",
     currency: "DZD"
   },
   es: {
@@ -166,26 +257,49 @@ export const TRANSLATIONS: Record<
     soldOutMsg: "Agotado — SOLD OUT",
     chooseSize: "Elige tu talla",
     qty: "Cantidad",
+    buyNow: "Completar Pedido Ahora",
+    addToCart: "Añadir al carrito y seguir",
+    addedToCart: "Añadido al carrito ✓",
+    cartTitle: "Tu Carrito",
+    cartEmpty: "Tu carrito está vacío",
+    freeShipAway: "¡Añade {amount} más para envío gratis!",
+    freeShipUnlocked: "¡Felicidades! Envío gratis desbloqueado",
+    free: "Gratis",
+    subtotal: "Subtotal",
+    shippingFee: "Envío",
+    epayDiscount: "Descuento pago online",
+    finalTotal: "Total Final",
+    paymentMethod: "Método de pago",
+    payCod: "Pago contra reembolso",
+    payEpay: "BaridiMob / Edahabia",
+    epayOff: "DTO",
+    ripLabel: "Número RIP / CCP:",
+    copyRip: "Copiar",
+    copied: "Copiado ✓",
+    uploadReceipt: "Adjuntar comprobante (opcional)",
+    uploadingReceipt: "Subiendo...",
+    receiptUploaded: "Comprobante adjunto ✓",
+    notePlaceholder: "Nota adicional (opcional)",
     fullName: "Nombre completo",
     phone: "Teléfono",
     commune: "Ciudad / Dirección",
-    homeDelivery: "Entrega a domicilio",
+    homeDelivery: "A domicilio",
     deskDelivery: "Punto de recogida",
     confirmOrder: "Confirmar Pedido",
     submitting: "Confirmando...",
     orderSuccess: "¡Pedido confirmado con éxito!",
     orderCode: "Código",
-    totalCod: "Total contra reembolso",
+    totalCod: "Total",
     backToStore: "Volver a la tienda",
     errSize: "Por favor selecciona una talla disponible",
     errFields: "Por favor completa todos los campos",
-    trust1Title: "Envío a 58 Wilayas",
+    trust1Title: "Envío Rápido",
     trust1Sub: "A domicilio o punto de recogida",
-    trust2Title: "Pago contra reembolso",
-    trust2Sub: "Compra con total confianza",
+    trust2Title: "Efectivo o Pago Online",
+    trust2Sub: "Paga al recibir o aprovecha el descuento online",
     trust3Title: "Calidad Premium",
     trust3Sub: "Revisión cuidadosa de cada prenda",
-    footerSub: "Argelia — Envío nacional",
+    footerSub: "CLOTHY STORE — Lujo Contemporáneo",
     currency: "DZD"
   },
   ru: {
@@ -201,26 +315,49 @@ export const TRANSLATIONS: Record<
     soldOutMsg: "Нет в наличии — SOLD OUT",
     chooseSize: "Выберите размер",
     qty: "Количество",
+    buyNow: "Оформить сейчас",
+    addToCart: "В корзину и продолжить",
+    addedToCart: "Добавлено в корзину ✓",
+    cartTitle: "Корзина",
+    cartEmpty: "Ваша корзина пуста",
+    freeShipAway: "Добавьте еще {amount} для бесплатной доставки!",
+    freeShipUnlocked: "Поздравляем! Бесплатная доставка",
+    free: "Бесплатно",
+    subtotal: "Подытог",
+    shippingFee: "Доставка",
+    epayDiscount: "Скидка за онлайн-оплату",
+    finalTotal: "Итого",
+    paymentMethod: "Способ оплаты",
+    payCod: "Оплата при получении",
+    payEpay: "BaridiMob / Edahabia",
+    epayOff: "СКИДКА",
+    ripLabel: "Реквизиты RIP / CCP:",
+    copyRip: "Копировать",
+    copied: "Скопировано ✓",
+    uploadReceipt: "Прикрепить чек (необязательно)",
+    uploadingReceipt: "Загрузка...",
+    receiptUploaded: "Чек прикреплен ✓",
+    notePlaceholder: "Комментарий к заказу (необязательно)",
     fullName: "Имя и фамилия",
     phone: "Номер телефона",
     commune: "Город / Адрес",
-    homeDelivery: "Доставка на дом",
+    homeDelivery: "На дом",
     deskDelivery: "Пункт выдачи",
     confirmOrder: "Оформить заказ",
     submitting: "Оформление...",
     orderSuccess: "Заказ успешно оформлен!",
     orderCode: "Номер заказа",
-    totalCod: "Оплата при получении",
+    totalCod: "Итого",
     backToStore: "Вернуться в магазин",
     errSize: "Выберите доступный размер",
     errFields: "Заполните все обязательные поля",
-    trust1Title: "Доставка в 58 вилайетов",
+    trust1Title: "Быстрая доставка",
     trust1Sub: "До двери или в пункт выдачи",
-    trust2Title: "Оплата при получении",
-    trust2Sub: "Безопасный заказ без предоплаты",
+    trust2Title: "Наличные или онлайн-оплата",
+    trust2Sub: "При получении или со скидкой онлайн",
     trust3Title: "Премиальное качество",
     trust3Sub: "Тщательная проверка перед отправкой",
-    footerSub: "Алжир — Доставка по всей стране",
+    footerSub: "CLOTHY STORE — Современная роскошь",
     currency: "DZD"
   },
   ko: {
@@ -236,26 +373,49 @@ export const TRANSLATIONS: Record<
     soldOutMsg: "품절 — SOLD OUT",
     chooseSize: "사이즈 선택",
     qty: "수량",
+    buyNow: "바로 주문하기",
+    addToCart: "장바구니 담고 계속 쇼핑",
+    addedToCart: "장바구니에 추가됨 ✓",
+    cartTitle: "장바구니",
+    cartEmpty: "장바구니가 비어 있습니다",
+    freeShipAway: "{amount} 더 담으시면 무료 배송!",
+    freeShipUnlocked: "축하합니다! 무료 배송 적용",
+    free: "무료",
+    subtotal: "상품 금액",
+    shippingFee: "배송비",
+    epayDiscount: "온라인 결제 할인",
+    finalTotal: "최종 결제 금액",
+    paymentMethod: "결제 방법",
+    payCod: "수령 시 결제",
+    payEpay: "BaridiMob / Edahabia",
+    epayOff: "할인",
+    ripLabel: "이체용 RIP / CCP:",
+    copyRip: "복사",
+    copied: "복사됨 ✓",
+    uploadReceipt: "결제 영수증 첨부 (선택)",
+    uploadingReceipt: "업로드 중...",
+    receiptUploaded: "영수증 첨부됨 ✓",
+    notePlaceholder: "요청 사항 (선택)",
     fullName: "성함",
     phone: "전화번호",
     commune: "도시 / 주소",
     homeDelivery: "자택 배송",
-    deskDelivery: "픽업 지점 (Stop Desk)",
+    deskDelivery: "픽업 지점",
     confirmOrder: "주문 확정",
     submitting: "주문 처리 중...",
     orderSuccess: "주문이 성공적으로 완료되었습니다!",
     orderCode: "주문 번호",
-    totalCod: "착불 결제 금액",
+    totalCod: "총액",
     backToStore: "스토어로 돌아가기",
     errSize: "구매 가능한 사이즈를 선택해주세요",
     errFields: "필수 정보를 모두 입력해주세요",
-    trust1Title: "58개 지역 배송",
+    trust1Title: "빠른 배송",
     trust1Sub: "문 앞 또는 픽업 지점 배송",
-    trust2Title: "수령 시 결제",
-    trust2Sub: "안심하고 주문하세요",
+    trust2Title: "착불 또는 온라인 결제",
+    trust2Sub: "수령 시 결제 또는 온라인 결제 할인",
     trust3Title: "럭셔리 패키징",
     trust3Sub: "발송 전 꼼꼼한 검수",
-    footerSub: "알제리 전국 배송",
+    footerSub: "CLOTHY STORE — 컨템포러리 럭셔리",
     currency: "DZD"
   },
   zh: {
@@ -271,26 +431,49 @@ export const TRANSLATIONS: Record<
     soldOutMsg: "已售罄 — SOLD OUT",
     chooseSize: "选择尺码",
     qty: "数量",
+    buyNow: "立即完成订单",
+    addToCart: "加入购物车并继续购物",
+    addedToCart: "已加入购物车 ✓",
+    cartTitle: "购物车",
+    cartEmpty: "您的购物车目前为空",
+    freeShipAway: "再买 {amount} 即可享受免运费！",
+    freeShipUnlocked: "恭喜！已解锁免运费",
+    free: "免费",
+    subtotal: "商品小计",
+    shippingFee: "运费",
+    epayDiscount: "在线支付折扣",
+    finalTotal: "应付总额",
+    paymentMethod: "支付方式",
+    payCod: "货到付款",
+    payEpay: "BaridiMob / Edahabia",
+    epayOff: "优惠",
+    ripLabel: "转账 RIP / CCP：",
+    copyRip: "复制",
+    copied: "已复制 ✓",
+    uploadReceipt: "上传付款凭证（可选）",
+    uploadingReceipt: "正在上传...",
+    receiptUploaded: "凭证已上传 ✓",
+    notePlaceholder: "订单备注（可选）",
     fullName: "姓名",
     phone: "联系电话",
     commune: "城市 / 地址",
     homeDelivery: "送货上门",
-    deskDelivery: "自提点 (Stop Desk)",
+    deskDelivery: "自提点",
     confirmOrder: "确认订单",
     submitting: "正在提交...",
     orderSuccess: "订单提交成功！",
     orderCode: "订单编号",
-    totalCod: "货到付款总额",
+    totalCod: "总计",
     backToStore: "返回商店",
     errSize: "请选择有货的尺码",
     errFields: "请填写所有必填信息",
-    trust1Title: "覆盖58省配送",
+    trust1Title: "极速配送",
     trust1Sub: "送货上门或自提点取货",
-    trust2Title: "货到付款",
-    trust2Sub: "放心下单，收货后付款",
+    trust2Title: "货到付款或在线支付",
+    trust2Sub: "收货付款或享在线支付折扣",
     trust3Title: "奢华包装与品控",
     trust3Sub: "发货前严格质检",
-    footerSub: "阿尔及利亚全境配送",
+    footerSub: "CLOTHY STORE — 现代奢华",
     currency: "DZD"
   }
 };

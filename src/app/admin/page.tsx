@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { WILAYAS } from "@/lib/wilayas";
 
 interface Product {
   id: string;
@@ -20,35 +21,77 @@ interface Order {
   wilaya: string;
   commune: string;
   delivery_type: string;
+  product_id?: string | null;
   product_name: string;
   size: string;
+  color?: string;
   quantity: number;
+  shipping_fee?: number;
   total_price: number;
   status: string;
   created_at: string;
 }
 
+interface ParsedOrderMeta {
+  pay?: "cod" | "epay";
+  discPct?: number;
+  discAmt?: number;
+  note?: string;
+  receipt?: string;
+  items?: { id: string; name: string; size: string; qty: number; price: number }[];
+}
+
+interface WilayaRate {
+  home: number;
+  desk: number;
+}
+
 interface SiteConfig {
   categories: string[];
-  hero_image: string;
-  hero_eyebrow: string;
-  hero_title: string;
-  hero_subtitle: string;
-  hero_cta: string;
-  marquee_text: string;
+  free_shipping_threshold: number;
+  shipping_rates: Record<string, WilayaRate>;
+  epay_enabled: boolean;
+  epay_discount_pct: number;
+  epay_rip: string;
+}
+
+interface FinanceConfig {
+  ads_spend: number;
+  extra_expenses: number;
+  product_costs: Record<string, number>;
+}
+
+function buildDefaultRates(): Record<string, WilayaRate> {
+  const rates: Record<string, WilayaRate> = {};
+  for (const w of WILAYAS) rates[w] = { home: 600, desk: 400 };
+  return rates;
 }
 
 const DEFAULT_CFG: SiteConfig = {
   categories: ["تراك سوت", "هوديز", "أطقم"],
-  hero_image: "",
-  hero_eyebrow: "DROP 01 • WINTER COLLECTION",
-  hero_title: "فخامة التفاصيل في كل قطعة",
-  hero_subtitle: "تشكيلة حصرية بتصاميم عصرية وجودة عالية — التوصيل لـ 58 ولاية والدفع عند الاستلام",
-  hero_cta: "تسوق التشكيلة",
-  marquee_text: "توصيل لـ 58 ولاية  •  الدفع عند الاستلام  •  جودة مضمونة  •  CLOTHY STORE"
+  free_shipping_threshold: 0,
+  shipping_rates: buildDefaultRates(),
+  epay_enabled: true,
+  epay_discount_pct: 5,
+  epay_rip: ""
 };
 
-type Tab = "orders" | "products" | "storefront" | "settings";
+const DEFAULT_FINANCE: FinanceConfig = {
+  ads_spend: 0,
+  extra_expenses: 0,
+  product_costs: {}
+};
+
+function parseOrderMeta(raw?: string): ParsedOrderMeta | null {
+  if (!raw || !raw.startsWith("{")) return null;
+  try {
+    return JSON.parse(raw) as ParsedOrderMeta;
+  } catch {
+    return null;
+  }
+}
+
+type Tab = "orders" | "products" | "analytics" | "storefront" | "settings";
 
 export default function AdminPage() {
   const [authed, setAuthed] = useState(false);
@@ -60,27 +103,39 @@ export default function AdminPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [cfg, setCfg] = useState<SiteConfig>(DEFAULT_CFG);
+  const [finance, setFinance] = useState<FinanceConfig>(DEFAULT_FINANCE);
   const [searchQ, setSearchQ] = useState("");
+  const [wilayaQ, setWilayaQ] = useState("");
+  const [bulkHome, setBulkHome] = useState("600");
+  const [bulkDesk, setBulkDesk] = useState("400");
   const [showAddForm, setShowAddForm] = useState(false);
 
   const [newCat, setNewCat] = useState("");
-  const [uploadingHero, setUploadingHero] = useState(false);
   const [savingCfg, setSavingCfg] = useState(false);
+  const [savingFin, setSavingFin] = useState(false);
+  const [toast, setToast] = useState("");
 
   const [name, setName] = useState("");
   const [category, setCategory] = useState("تراك سوت");
   const [price, setPrice] = useState("");
+  const [costPrice, setCostPrice] = useState("");
   const [sizesStr, setSizesStr] = useState("S, M, L, XL");
   const [desc, setDesc] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [savingProd, setSavingProd] = useState(false);
 
+  function notify(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(""), 2400);
+  }
+
   async function loadAll() {
-    const [oRes, pRes, cRes] = await Promise.all([
+    const [oRes, pRes, cRes, fRes] = await Promise.all([
       fetch("/api/orders"),
       fetch("/api/products"),
-      fetch("/api/config")
+      fetch("/api/config"),
+      fetch("/api/finance")
     ]);
     if (oRes.status === 401) {
       setAuthed(false);
@@ -96,6 +151,10 @@ export default function AdminPage() {
       const merged = { ...DEFAULT_CFG, ...c };
       setCfg(merged);
       if (merged.categories.length) setCategory(merged.categories[0]);
+    }
+    if (fRes.ok) {
+      const f = await fRes.json();
+      setFinance({ ...DEFAULT_FINANCE, ...f });
     }
   }
 
@@ -142,28 +201,7 @@ export default function AdminPage() {
     e.target.value = "";
   }
 
-  async function handleHeroUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadingHero(true);
-    const fd = new FormData();
-    fd.append("file", file);
-    const res = await fetch("/api/upload", { method: "POST", body: fd });
-    const data = await res.json();
-    if (res.ok && data.url) {
-      const updated = { ...cfg, hero_image: data.url };
-      setCfg(updated);
-      await fetch("/api/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(updated)
-      });
-    }
-    setUploadingHero(false);
-    e.target.value = "";
-  }
-
-  async function saveStorefrontConfig(nextCfg?: SiteConfig) {
+  async function saveConfig(nextCfg?: SiteConfig) {
     setSavingCfg(true);
     const payload = nextCfg || cfg;
     const res = await fetch("/api/config", {
@@ -171,8 +209,26 @@ export default function AdminPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     });
-    if (res.ok) setCfg(await res.json());
+    if (res.ok) {
+      setCfg(await res.json());
+      notify("تم حفظ الإعدادات ✓");
+    }
     setSavingCfg(false);
+  }
+
+  async function saveFinance(nextFin?: FinanceConfig) {
+    setSavingFin(true);
+    const payload = nextFin || finance;
+    const res = await fetch("/api/finance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      setFinance(await res.json());
+      notify("تم حفظ بيانات الأرباح ✓");
+    }
+    setSavingFin(false);
   }
 
   async function addProduct(e: React.FormEvent) {
@@ -194,8 +250,17 @@ export default function AdminPage() {
       })
     });
     if (res.ok) {
+      const created = await res.json();
+      if (costPrice && Number(costPrice) >= 0 && created?.id) {
+        const nextFin = {
+          ...finance,
+          product_costs: { ...finance.product_costs, [created.id]: Number(costPrice) }
+        };
+        await saveFinance(nextFin);
+      }
       setName("");
       setPrice("");
+      setCostPrice("");
       setDesc("");
       setImages([]);
       setShowAddForm(false);
@@ -235,21 +300,30 @@ export default function AdminPage() {
     const val = newCat.trim();
     if (!val || cfg.categories.includes(val)) return;
     const updated = { ...cfg, categories: [...cfg.categories, val] };
-    await saveStorefrontConfig(updated);
+    await saveConfig(updated);
     setNewCat("");
   }
 
   async function removeCategory(c: string) {
     if (cfg.categories.length <= 1) return;
     const updated = { ...cfg, categories: cfg.categories.filter((x) => x !== c) };
-    await saveStorefrontConfig(updated);
+    await saveConfig(updated);
+  }
+
+  function applyBulkRates() {
+    const h = Math.max(0, Number(bulkHome) || 0);
+    const d = Math.max(0, Number(bulkDesk) || 0);
+    const nextRates: Record<string, WilayaRate> = {};
+    for (const w of WILAYAS) nextRates[w] = { home: h, desk: d };
+    setCfg({ ...cfg, shipping_rates: nextRates });
+    notify("تم تطبيق السعر الموحد (اضغط حفظ لتثبيته)");
   }
 
   function waLink(phoneRaw: string, order: Order) {
     let digits = phoneRaw.replace(/\D/g, "");
     if (digits.startsWith("0")) digits = "213" + digits.slice(1);
     const msg = encodeURIComponent(
-      `مرحباً ${order.customer_name}، معك فريق CLOTHY STORE لتأكيد طلبك #${order.order_code} (${order.product_name} - مقاس ${order.size}).`
+      `مرحباً ${order.customer_name}، معك فريق CLOTHY STORE لتأكيد طلبك #${order.order_code} (${order.product_name} - ${order.size}).`
     );
     return `https://wa.me/${digits}?text=${msg}`;
   }
@@ -296,12 +370,52 @@ export default function AdminPage() {
   }
 
   const totalSales = orders.reduce((acc, o) => acc + (Number(o.total_price) || 0), 0);
+  const totalShippingCollected = orders.reduce((acc, o) => acc + (Number(o.shipping_fee) || 0), 0);
+
+  // Compute COGS & Best Selling Products
+  const salesMap: Record<string, { name: string; qty: number; revenue: number }> = {};
+  let totalGoodsCost = 0;
+
+  for (const o of orders) {
+    const meta = parseOrderMeta(o.color);
+    if (meta?.items && meta.items.length > 0) {
+      for (const it of meta.items) {
+        const key = it.name;
+        if (!salesMap[key]) salesMap[key] = { name: key, qty: 0, revenue: 0 };
+        salesMap[key].qty += it.qty || 1;
+        salesMap[key].revenue += (it.price || 0) * (it.qty || 1);
+        const unitCost = finance.product_costs[it.id] || 0;
+        totalGoodsCost += unitCost * (it.qty || 1);
+      }
+    } else {
+      const key = o.product_name;
+      if (!salesMap[key]) salesMap[key] = { name: key, qty: 0, revenue: 0 };
+      salesMap[key].qty += o.quantity || 1;
+      salesMap[key].revenue += Number(o.total_price) || 0;
+      if (o.product_id) {
+        totalGoodsCost += (finance.product_costs[o.product_id] || 0) * (o.quantity || 1);
+      }
+    }
+  }
+
+  const topProducts = Object.values(salesMap).sort((a, b) => b.qty - a.qty).slice(0, 5);
+  const netProfit = totalSales - totalShippingCollected - totalGoodsCost - (finance.ads_spend || 0) - (finance.extra_expenses || 0);
+
   const filteredProds = products.filter((p) =>
     p.name.toLowerCase().includes(searchQ.trim().toLowerCase())
+  );
+  const filteredWilayas = WILAYAS.filter((w) =>
+    w.toLowerCase().includes(wilayaQ.trim().toLowerCase())
   );
 
   return (
     <div className="min-h-screen bg-[#0B0B0D] text-[#F4EFE6] pb-16">
+      {toast && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold shadow-2xl">
+          {toast}
+        </div>
+      )}
+
       {/* Top Bar */}
       <header className="sticky top-0 z-30 backdrop-blur-xl bg-[#0B0B0D]/90 border-b border-[#C9A96E]/20">
         <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
@@ -327,12 +441,13 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* 4 Clean Tabs */}
+        {/* 5 Clean Tabs */}
         <div className="max-w-5xl mx-auto px-4 pb-3 flex gap-2 overflow-x-auto no-scrollbar">
           {[
             { id: "orders", label: `الطلبات (${orders.length})` },
             { id: "products", label: `المنتجات (${products.length})` },
-            { id: "storefront", label: "الواجهة والأقسام" },
+            { id: "analytics", label: "الأرباح والتحليلات" },
+            { id: "storefront", label: "الأقسام" },
             { id: "settings", label: "التوصيل والدفع" }
           ].map((t) => (
             <button
@@ -375,51 +490,91 @@ export default function AdminPage() {
               </p>
             ) : (
               <div className="space-y-3">
-                {orders.map((o) => (
-                  <div
-                    key={o.id}
-                    className="bg-[#121216] border border-white/10 rounded-2xl p-4 space-y-2.5"
-                  >
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="font-bold text-[#C9A96E] font-[family-name:var(--font-sans-lux)]">
-                        #{o.order_code}
-                      </span>
-                      <span className="text-white/40">
-                        {new Date(o.created_at).toLocaleDateString("ar-DZ")}
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-start gap-2">
-                      <div>
-                        <p className="text-sm font-bold text-[#F4EFE6]">{o.customer_name}</p>
-                        <p className="text-xs text-white/60 mt-0.5">
-                          {o.wilaya} — {o.commune} ({o.delivery_type === "home" ? "منزل" : "مكتب"})
-                        </p>
+                {orders.map((o) => {
+                  const meta = parseOrderMeta(o.color);
+                  return (
+                    <div
+                      key={o.id}
+                      className="bg-[#121216] border border-white/10 rounded-2xl p-4 space-y-2.5"
+                    >
+                      <div className="flex justify-between items-center text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-[#C9A96E] font-[family-name:var(--font-sans-lux)]">
+                            #{o.order_code}
+                          </span>
+                          {meta?.pay === "epay" && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+                              دفع إلكتروني {meta.discPct ? `(-${meta.discPct}%)` : ""}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-white/40">
+                          {new Date(o.created_at).toLocaleDateString("ar-DZ")}
+                        </span>
                       </div>
-                      <span className="text-sm font-bold text-[#C9A96E] whitespace-nowrap">
-                        {Number(o.total_price).toLocaleString()} دج
-                      </span>
+
+                      <div className="flex justify-between items-start gap-2">
+                        <div>
+                          <p className="text-sm font-bold text-[#F4EFE6]">{o.customer_name}</p>
+                          <p className="text-xs text-white/60 mt-0.5">
+                            {o.wilaya} — {o.commune} ({o.delivery_type === "home" ? "منزل" : "مكتب"})
+                          </p>
+                        </div>
+                        <span className="text-sm font-bold text-[#C9A96E] whitespace-nowrap">
+                          {Number(o.total_price).toLocaleString()} دج
+                        </span>
+                      </div>
+
+                      <div className="text-xs text-[#F4EFE6]/80 bg-[#1A1A20] rounded-xl px-3 py-2 space-y-1">
+                        {meta?.items && meta.items.length > 1 ? (
+                          meta.items.map((it, i) => (
+                            <p key={i}>
+                              • {it.name} — مقاس <span className="text-[#C9A96E] font-bold">{it.size}</span> × {it.qty}
+                            </p>
+                          ))
+                        ) : (
+                          <p>
+                            {o.product_name} • مقاس <span className="text-[#C9A96E] font-bold">{o.size}</span> • كمية {o.quantity}
+                          </p>
+                        )}
+                      </div>
+
+                      {meta?.note && (
+                        <p className="text-xs text-amber-200/90 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2">
+                          ملاحظة الزبون: {meta.note}
+                        </p>
+                      )}
+
+                      {meta?.receipt && (
+                        <a
+                          href={meta.receipt}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-block text-xs text-emerald-300 underline"
+                        >
+                          عرض صورة وصل الدفع الإلكتروني ↗
+                        </a>
+                      )}
+
+                      <div className="flex gap-2 pt-1">
+                        <a
+                          href={`tel:${o.phone}`}
+                          className="flex-1 text-center py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-medium"
+                        >
+                          اتصال ({o.phone})
+                        </a>
+                        <a
+                          href={waLink(o.phone, o)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex-1 text-center py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold"
+                        >
+                          واتساب تأكيد
+                        </a>
+                      </div>
                     </div>
-                    <p className="text-xs text-[#F4EFE6]/80 bg-[#1A1A20] rounded-xl px-3 py-2">
-                      {o.product_name} • مقاس <span className="text-[#C9A96E] font-bold">{o.size}</span> • كمية {o.quantity}
-                    </p>
-                    <div className="flex gap-2 pt-1">
-                      <a
-                        href={`tel:${o.phone}`}
-                        className="flex-1 text-center py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-medium"
-                      >
-                        اتصال ({o.phone})
-                      </a>
-                      <a
-                        href={waLink(o.phone, o)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex-1 text-center py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold"
-                      >
-                        واتساب تأكيد
-                      </a>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
@@ -459,7 +614,14 @@ export default function AdminPage() {
                   <input
                     value={price}
                     onChange={(e) => setPrice(e.target.value)}
-                    placeholder="السعر (دج)"
+                    placeholder="سعر البيع (دج)"
+                    type="number"
+                    className="rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm outline-none focus:border-[#C9A96E]"
+                  />
+                  <input
+                    value={costPrice}
+                    onChange={(e) => setCostPrice(e.target.value)}
+                    placeholder="سعر التكلفة / الجملة (سري للأدمن)"
                     type="number"
                     className="rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm outline-none focus:border-[#C9A96E]"
                   />
@@ -474,13 +636,13 @@ export default function AdminPage() {
                       </option>
                     ))}
                   </select>
-                  <input
-                    value={sizesStr}
-                    onChange={(e) => setSizesStr(e.target.value)}
-                    placeholder="المقاسات (S, M, L, XL)"
-                    className="rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm outline-none"
-                  />
                 </div>
+                <input
+                  value={sizesStr}
+                  onChange={(e) => setSizesStr(e.target.value)}
+                  placeholder="المقاسات (S, M, L, XL)"
+                  className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm outline-none"
+                />
                 <textarea
                   value={desc}
                   onChange={(e) => setDesc(e.target.value)}
@@ -562,7 +724,31 @@ export default function AdminPage() {
                     </div>
                   </div>
 
-                  {/* Per-Size Red Slash Toggles */}
+                  {/* Secret Product Cost for Profit Calculator */}
+                  <div className="flex items-center gap-2 bg-[#1A1A20] rounded-xl px-3 py-2">
+                    <span className="text-[11px] text-white/55 whitespace-nowrap">تكلفة القطعة (سري):</span>
+                    <input
+                      type="number"
+                      value={finance.product_costs[p.id] ?? ""}
+                      onChange={(e) => {
+                        const val = Number(e.target.value) || 0;
+                        setFinance((prev) => ({
+                          ...prev,
+                          product_costs: { ...prev.product_costs, [p.id]: val }
+                        }));
+                      }}
+                      placeholder="0 دج"
+                      className="flex-1 bg-transparent text-xs text-[#C9A96E] font-bold outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => saveFinance()}
+                      className="px-3 py-1 rounded-lg bg-[#C9A96E]/15 text-[#C9A96E] text-[11px] font-bold"
+                    >
+                      حفظ
+                    </button>
+                  </div>
+
                   <div>
                     <p className="text-[11px] text-white/45 mb-1.5">
                       اضغط على المقاس لوضع خط أحمر (/) عند نفاده:
@@ -598,122 +784,290 @@ export default function AdminPage() {
           </section>
         )}
 
-        {/* TAB 3: STOREFRONT HERO & CATEGORIES */}
-        {tab === "storefront" && (
-          <section className="space-y-5">
-            <div className="bg-[#121216] border border-[#C9A96E]/20 rounded-3xl p-5 space-y-4">
-              <h2 className="text-sm font-bold text-[#C9A96E]">واجهة البداية السينمائية (Hero Banner)</h2>
+        {/* TAB 3: PROFIT CALCULATOR & BEST SELLING */}
+        {tab === "analytics" && (
+          <section className="space-y-4">
+            <div className="bg-[#121216] border border-[#C9A96E]/25 rounded-3xl p-5 space-y-4">
+              <h2 className="text-sm font-bold text-[#C9A96E]">حاسبة الأرباح الصافية</h2>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#1A1A20] border border-[#C9A96E]/40 text-xs text-[#C9A96E] cursor-pointer">
-                  <span>{uploadingHero ? "جاري رفع الصورة..." : "رفع صورة البداية من الهاتف"}</span>
-                  <input type="file" accept="image/*" onChange={handleHeroUpload} className="hidden" />
-                </label>
-                {cfg.hero_image && (
-                  <button
-                    type="button"
-                    onClick={() => saveStorefrontConfig({ ...cfg, hero_image: "" })}
-                    className="px-3.5 py-2 rounded-full bg-red-500/15 text-red-300 text-xs"
-                  >
-                    حذف الصورة (استخدام الخلفية الفخمة)
-                  </button>
-                )}
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="rounded-2xl bg-[#1A1A20] p-3.5">
+                  <p className="text-white/55">إجمالي المبيعات</p>
+                  <p className="text-lg font-bold text-[#F4EFE6] mt-1">{totalSales.toLocaleString()} دج</p>
+                </div>
+                <div className="rounded-2xl bg-[#1A1A20] p-3.5">
+                  <p className="text-white/55">تكلفة البضاعة المباعة</p>
+                  <p className="text-lg font-bold text-amber-300 mt-1">-{totalGoodsCost.toLocaleString()} دج</p>
+                </div>
               </div>
-
-              {cfg.hero_image && (
-                <img
-                  src={cfg.hero_image}
-                  alt="Hero preview"
-                  className="w-full h-44 object-cover rounded-2xl border border-white/10"
-                />
-              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input
-                  value={cfg.hero_eyebrow}
-                  onChange={(e) => setCfg({ ...cfg, hero_eyebrow: e.target.value })}
-                  placeholder="الشعار الصغير (مثال: DROP 01)"
-                  className="rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm outline-none focus:border-[#C9A96E]"
-                />
-                <input
-                  value={cfg.hero_cta}
-                  onChange={(e) => setCfg({ ...cfg, hero_cta: e.target.value })}
-                  placeholder="نص الزر (مثال: تسوق التشكيلة)"
-                  className="rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm outline-none focus:border-[#C9A96E]"
-                />
+                <div>
+                  <label className="block text-[11px] text-white/60 mb-1">مصاريف الإعلانات (Ads - دج)</label>
+                  <input
+                    type="number"
+                    value={finance.ads_spend || ""}
+                    onChange={(e) => setFinance({ ...finance, ads_spend: Number(e.target.value) || 0 })}
+                    placeholder="0"
+                    className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm outline-none focus:border-[#C9A96E]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-white/60 mb-1">مصاريف إضافية (تغليف / مرتجعات - دج)</label>
+                  <input
+                    type="number"
+                    value={finance.extra_expenses || ""}
+                    onChange={(e) => setFinance({ ...finance, extra_expenses: Number(e.target.value) || 0 })}
+                    placeholder="0"
+                    className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm outline-none focus:border-[#C9A96E]"
+                  />
+                </div>
               </div>
 
-              <input
-                value={cfg.hero_title}
-                onChange={(e) => setCfg({ ...cfg, hero_title: e.target.value })}
-                placeholder="العنوان الرئيسي"
-                className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm outline-none focus:border-[#C9A96E]"
-              />
-              <textarea
-                value={cfg.hero_subtitle}
-                onChange={(e) => setCfg({ ...cfg, hero_subtitle: e.target.value })}
-                placeholder="الوصف تحت العنوان"
-                rows={2}
-                className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm outline-none focus:border-[#C9A96E]"
-              />
-              <input
-                value={cfg.marquee_text}
-                onChange={(e) => setCfg({ ...cfg, marquee_text: e.target.value })}
-                placeholder="نص الشريط المتحرك بالأعلى"
-                className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm outline-none focus:border-[#C9A96E]"
-              />
+              <div className="rounded-2xl bg-[#1A1A20] border border-[#C9A96E]/30 p-4 flex items-center justify-between">
+                <div>
+                  <p className="text-xs text-white/60">صافي الربح الحقيقي</p>
+                  <p className="text-[10px] text-white/40">(بعد خصم التوصيل وتكلفة القطع والإعلانات)</p>
+                </div>
+                <p className={`text-2xl font-bold ${netProfit >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                  {netProfit.toLocaleString()} دج
+                </p>
+              </div>
 
               <button
                 type="button"
-                onClick={() => saveStorefrontConfig()}
-                disabled={savingCfg}
+                onClick={() => saveFinance()}
+                disabled={savingFin}
                 className="w-full py-3 rounded-full bg-[#C9A96E] text-[#0B0B0D] font-bold text-sm"
               >
-                {savingCfg ? "جاري الحفظ..." : "حفظ إعدادات الواجهة"}
+                {savingFin ? "جاري الحفظ..." : "حفظ مصاريف الإعلانات والأرباح"}
               </button>
             </div>
 
             <div className="bg-[#121216] border border-[#C9A96E]/20 rounded-3xl p-5 space-y-3">
-              <h2 className="text-sm font-bold text-[#C9A96E]">أقسام المتجر (بأي لغة)</h2>
-              <div className="flex flex-wrap gap-2">
-                {cfg.categories.map((c) => (
-                  <span
-                    key={c}
-                    className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#1A1A20] border border-white/10 text-xs"
-                  >
-                    {c}
-                    <button onClick={() => removeCategory(c)} className="text-red-400">
-                      ✕
-                    </button>
-                  </span>
-                ))}
-              </div>
-              <div className="flex gap-2">
-                <input
-                  value={newCat}
-                  onChange={(e) => setNewCat(e.target.value)}
-                  placeholder="اسم القسم الجديد..."
-                  className="flex-1 rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm outline-none focus:border-[#C9A96E]"
-                />
-                <button
-                  onClick={addCategory}
-                  className="px-5 py-2.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold"
-                >
-                  إضافة
-                </button>
-              </div>
+              <h2 className="text-sm font-bold text-[#C9A96E]">المنتجات الأكثر مبيعاً</h2>
+              {topProducts.length === 0 ? (
+                <p className="text-xs text-white/45">لا توجد مبيعات كافية للتحليل بعد</p>
+              ) : (
+                <div className="space-y-2">
+                  {topProducts.map((item, i) => (
+                    <div
+                      key={item.name}
+                      className="flex items-center justify-between bg-[#1A1A20] rounded-xl px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-6 h-6 rounded-full bg-[#C9A96E]/20 text-[#C9A96E] font-bold flex items-center justify-center shrink-0">
+                          {i + 1}
+                        </span>
+                        <span className="font-bold truncate">{item.name}</span>
+                      </div>
+                      <span className="text-[#C9A96E] font-bold whitespace-nowrap">
+                        {item.qty} قطعة
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </section>
         )}
 
-        {/* TAB 4: DELIVERY & PAYMENT (READY FOR STAGE 2) */}
+        {/* TAB 4: CATEGORIES ONLY (HERO BANNER REMOVED) */}
+        {tab === "storefront" && (
+          <section className="bg-[#121216] border border-[#C9A96E]/20 rounded-3xl p-5 space-y-3">
+            <h2 className="text-sm font-bold text-[#C9A96E]">أقسام المتجر (بأي لغة)</h2>
+            <div className="flex flex-wrap gap-2">
+              {cfg.categories.map((c) => (
+                <span
+                  key={c}
+                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#1A1A20] border border-white/10 text-xs"
+                >
+                  {c}
+                  <button onClick={() => removeCategory(c)} className="text-red-400">
+                    ✕
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <input
+                value={newCat}
+                onChange={(e) => setNewCat(e.target.value)}
+                placeholder="اسم القسم الجديد..."
+                className="flex-1 rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm outline-none focus:border-[#C9A96E]"
+              />
+              <button
+                onClick={addCategory}
+                className="px-5 py-2.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold"
+              >
+                إضافة
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* TAB 5: DELIVERY & ELECTRONIC PAYMENT */}
         {tab === "settings" && (
-          <section className="bg-[#121216] border border-[#C9A96E]/20 rounded-3xl p-6 text-center space-y-2.5">
-            <img src="/logo.webp" alt="" className="w-10 h-10 mx-auto opacity-80" />
-            <h2 className="text-sm font-bold text-[#C9A96E]">إعدادات التوصيل والدفع الإلكتروني (المرحلة 2)</h2>
-            <p className="text-xs text-[#F4EFE6]/60 max-w-md mx-auto leading-relaxed">
-              هذا القسم مخصص لتحديد أسعار التوصيل لـ 58 ولاية (منزل / مكتب) ونسبة خصم الدفع الإلكتروني (BaridiMob / الذهبية) في المرحلة القادمة.
-            </p>
+          <section className="space-y-4">
+            {/* Free Shipping & E-Pay */}
+            <div className="bg-[#121216] border border-[#C9A96E]/20 rounded-3xl p-5 space-y-4">
+              <h2 className="text-sm font-bold text-[#C9A96E]">الشحن المجاني والدفع الإلكتروني</h2>
+
+              <div>
+                <label className="block text-[11px] text-white/60 mb-1">
+                  الحد الأدنى للشحن المجاني (دج) — اكتب 0 لإلغائه
+                </label>
+                <input
+                  type="number"
+                  value={cfg.free_shipping_threshold}
+                  onChange={(e) =>
+                    setCfg({ ...cfg, free_shipping_threshold: Math.max(0, Number(e.target.value) || 0) })
+                  }
+                  className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm outline-none focus:border-[#C9A96E]"
+                />
+              </div>
+
+              <div className="flex items-center justify-between bg-[#1A1A20] rounded-xl px-3.5 py-3">
+                <span className="text-xs font-bold">تفعيل الدفع الإلكتروني (BaridiMob / الذهبية)</span>
+                <button
+                  type="button"
+                  onClick={() => setCfg({ ...cfg, epay_enabled: !cfg.epay_enabled })}
+                  className={`px-3.5 py-1 rounded-full text-xs font-bold ${
+                    cfg.epay_enabled ? "bg-emerald-500/20 text-emerald-300" : "bg-white/10 text-white/50"
+                  }`}
+                >
+                  {cfg.epay_enabled ? "مفعّل" : "معطّل"}
+                </button>
+              </div>
+
+              {cfg.epay_enabled && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-white/60 mb-1">نسبة الخصم (%)</label>
+                    <input
+                      type="number"
+                      value={cfg.epay_discount_pct}
+                      onChange={(e) =>
+                        setCfg({ ...cfg, epay_discount_pct: Math.min(90, Math.max(0, Number(e.target.value) || 0)) })
+                      }
+                      className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm outline-none focus:border-[#C9A96E]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-white/60 mb-1">رقم RIP / CCP للتحويل</label>
+                    <input
+                      value={cfg.epay_rip}
+                      onChange={(e) => setCfg({ ...cfg, epay_rip: e.target.value })}
+                      placeholder="0079999900..."
+                      className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm outline-none focus:border-[#C9A96E]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => saveConfig()}
+                disabled={savingCfg}
+                className="w-full py-3 rounded-full bg-[#C9A96E] text-[#0B0B0D] font-bold text-sm"
+              >
+                {savingCfg ? "جاري الحفظ..." : "حفظ كل إعدادات التوصيل والدفع"}
+              </button>
+            </div>
+
+            {/* 58-Wilaya Delivery Rates */}
+            <div className="bg-[#121216] border border-[#C9A96E]/20 rounded-3xl p-5 space-y-3">
+              <h2 className="text-sm font-bold text-[#C9A96E]">أسعار التوصيل لـ 58 ولاية (دج)</h2>
+
+              <div className="bg-[#1A1A20] rounded-2xl p-3 space-y-2">
+                <p className="text-[11px] text-white/60">تطبيق سعر موحد للجميع بسرعة:</p>
+                <div className="flex gap-2">
+                  <input
+                    type="number"
+                    value={bulkHome}
+                    onChange={(e) => setBulkHome(e.target.value)}
+                    placeholder="منزل"
+                    className="w-24 rounded-xl bg-[#121216] border border-white/10 px-3 py-2 text-xs outline-none"
+                  />
+                  <input
+                    type="number"
+                    value={bulkDesk}
+                    onChange={(e) => setBulkDesk(e.target.value)}
+                    placeholder="مكتب"
+                    className="w-24 rounded-xl bg-[#121216] border border-white/10 px-3 py-2 text-xs outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={applyBulkRates}
+                    className="flex-1 rounded-xl bg-[#C9A96E]/20 border border-[#C9A96E]/40 text-[#C9A96E] text-xs font-bold"
+                  >
+                    تطبيق للكل
+                  </button>
+                </div>
+              </div>
+
+              <input
+                value={wilayaQ}
+                onChange={(e) => setWilayaQ(e.target.value)}
+                placeholder="ابحث عن ولاية..."
+                className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-xs outline-none focus:border-[#C9A96E]"
+              />
+
+              <div className="space-y-2 max-h-96 overflow-y-auto">
+                {filteredWilayas.map((w) => {
+                  const rate = cfg.shipping_rates?.[w] || { home: 600, desk: 400 };
+                  return (
+                    <div
+                      key={w}
+                      className="flex items-center justify-between gap-2 bg-[#1A1A20] rounded-xl px-3 py-2 text-xs"
+                    >
+                      <span className="font-medium truncate flex-1">{w}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[10px] text-white/45">منزل</span>
+                        <input
+                          type="number"
+                          value={rate.home}
+                          onChange={(e) =>
+                            setCfg({
+                              ...cfg,
+                              shipping_rates: {
+                                ...cfg.shipping_rates,
+                                [w]: { ...rate, home: Math.max(0, Number(e.target.value) || 0) }
+                              }
+                            })
+                          }
+                          className="w-16 rounded-lg bg-[#121216] border border-white/10 px-2 py-1 text-center text-xs outline-none"
+                        />
+                        <span className="text-[10px] text-white/45">مكتب</span>
+                        <input
+                          type="number"
+                          value={rate.desk}
+                          onChange={(e) =>
+                            setCfg({
+                              ...cfg,
+                              shipping_rates: {
+                                ...cfg.shipping_rates,
+                                [w]: { ...rate, desk: Math.max(0, Number(e.target.value) || 0) }
+                              }
+                            })
+                          }
+                          className="w-16 rounded-lg bg-[#121216] border border-white/10 px-2 py-1 text-center text-xs outline-none"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => saveConfig()}
+                disabled={savingCfg}
+                className="w-full py-3 rounded-full bg-[#C9A96E] text-[#0B0B0D] font-bold text-sm"
+              >
+                {savingCfg ? "جاري الحفظ..." : "حفظ أسعار الـ 58 ولاية"}
+              </button>
+            </div>
           </section>
         )}
       </main>

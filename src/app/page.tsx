@@ -15,8 +15,27 @@ interface Product {
   in_stock: boolean;
 }
 
+interface WilayaRate {
+  home: number;
+  desk: number;
+}
+
 interface SiteConfig {
   categories: string[];
+  free_shipping_threshold: number;
+  shipping_rates: Record<string, WilayaRate>;
+  epay_enabled: boolean;
+  epay_discount_pct: number;
+  epay_rip: string;
+}
+
+interface CartItem {
+  productId: string;
+  productName: string;
+  price: number;
+  image: string;
+  size: string;
+  quantity: number;
 }
 
 export default function HomePage() {
@@ -24,7 +43,14 @@ export default function HomePage() {
   const [langOpen, setLangOpen] = useState(false);
 
   const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<string[]>(["تراك سوت", "هوديز", "أطقم"]);
+  const [cfg, setCfg] = useState<SiteConfig>({
+    categories: ["تراك سوت", "هوديز", "أطقم"],
+    free_shipping_threshold: 0,
+    shipping_rates: {},
+    epay_enabled: true,
+    epay_discount_pct: 5,
+    epay_rip: ""
+  });
   const [cat, setCat] = useState("ALL");
   const [selected, setSelected] = useState<Product | null>(null);
   const [imgIdx, setImgIdx] = useState(0);
@@ -33,29 +59,56 @@ export default function HomePage() {
 
   const [size, setSize] = useState("");
   const [qty, setQty] = useState(1);
+  const [directCheckout, setDirectCheckout] = useState(false);
+
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [toast, setToast] = useState("");
+
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [wilaya, setWilaya] = useState("16 - الجزائر");
   const [commune, setCommune] = useState("");
   const [deliveryType, setDeliveryType] = useState<"home" | "desk">("home");
+  const [paymentMethod, setPaymentMethod] = useState<"cod" | "epay">("cod");
+  const [receiptUrl, setReceiptUrl] = useState("");
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [ripCopied, setRipCopied] = useState(false);
+  const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [orderDone, setOrderDone] = useState<{ code: string; total: number } | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const saved = typeof window !== "undefined" ? localStorage.getItem("clothy_lang") : null;
-    if (saved && LANGUAGES.some((l) => l.code === saved)) {
-      setLang(saved as Lang);
+    const savedLang = typeof window !== "undefined" ? localStorage.getItem("clothy_lang") : null;
+    if (savedLang && LANGUAGES.some((l) => l.code === savedLang)) {
+      setLang(savedLang as Lang);
+    }
+    const savedCart = typeof window !== "undefined" ? localStorage.getItem("clothy_cart") : null;
+    if (savedCart) {
+      try {
+        const parsed = JSON.parse(savedCart);
+        if (Array.isArray(parsed)) setCart(parsed);
+      } catch {}
     }
     Promise.all([
       fetch("/api/products").then((r) => r.json()).catch(() => []),
-      fetch("/api/config").then((r) => r.json()).catch(() => ({ categories: ["تراك سوت", "هوديز", "أطقم"] }))
-    ]).then(([prods, c]: [Product[], SiteConfig]) => {
+      fetch("/api/config").then((r) => r.json()).catch(() => null)
+    ]).then(([prods, c]) => {
       if (Array.isArray(prods)) setProducts(prods);
-      if (c && Array.isArray(c.categories) && c.categories.length) setCategories(c.categories);
+      if (c && Array.isArray(c.categories)) {
+        setCfg((prev) => ({ ...prev, ...c }));
+      }
       setLoading(false);
     });
   }, []);
+
+  function persistCart(next: CartItem[]) {
+    setCart(next);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("clothy_cart", JSON.stringify(next));
+    }
+  }
 
   const t = TRANSLATIONS[lang];
   const curLangObj = LANGUAGES.find((l) => l.code === lang) || LANGUAGES[0];
@@ -75,19 +128,98 @@ export default function HomePage() {
     const firstAvail = (p.sizes || []).find((s) => !s.startsWith("!")) || "";
     setSize(firstAvail);
     setQty(1);
+    setDirectCheckout(false);
     setOrderDone(null);
     setError("");
   }
 
-  async function submitOrder(e: React.FormEvent) {
-    e.preventDefault();
+  function handleAddToCart() {
     if (!selected || !selected.in_stock) return;
     if (!size) return setError(t.errSize);
+    setError("");
+    const existingIdx = cart.findIndex(
+      (c) => c.productId === selected.id && c.size === size
+    );
+    const next = [...cart];
+    if (existingIdx >= 0) {
+      next[existingIdx] = { ...next[existingIdx], quantity: next[existingIdx].quantity + qty };
+    } else {
+      next.push({
+        productId: selected.id,
+        productName: selected.name,
+        price: selected.price,
+        image: selected.images?.[0] || "",
+        size,
+        quantity: qty
+      });
+    }
+    persistCart(next);
+    setSelected(null);
+    setToast(t.addedToCart);
+    setTimeout(() => setToast(""), 2400);
+  }
+
+  function updateCartQty(idx: number, delta: number) {
+    const next = [...cart];
+    const q = next[idx].quantity + delta;
+    if (q <= 0) next.splice(idx, 1);
+    else next[idx] = { ...next[idx], quantity: q };
+    persistCart(next);
+  }
+
+  function getShippingFee(subtotal: number, w: string, type: "home" | "desk"): number {
+    if (cfg.free_shipping_threshold > 0 && subtotal >= cfg.free_shipping_threshold) {
+      return 0;
+    }
+    const rate = cfg.shipping_rates?.[w];
+    if (!rate) return type === "home" ? 600 : 400;
+    return type === "home" ? rate.home : rate.desk;
+  }
+
+  function computeTotals(subtotal: number) {
+    const shipping = getShippingFee(subtotal, wilaya, deliveryType);
+    const discPct = paymentMethod === "epay" && cfg.epay_enabled ? cfg.epay_discount_pct : 0;
+    const discountAmount = Math.round((subtotal * discPct) / 100);
+    const finalTotal = Math.max(0, subtotal - discountAmount + shipping);
+    return { shipping, discPct, discountAmount, finalTotal };
+  }
+
+  async function handleReceiptUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingReceipt(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/upload-receipt", { method: "POST", body: fd });
+      const data = await res.json();
+      if (res.ok && data.url) setReceiptUrl(data.url);
+    } finally {
+      setUploadingReceipt(false);
+      e.target.value = "";
+    }
+  }
+
+  function copyRip() {
+    if (!cfg.epay_rip) return;
+    navigator.clipboard?.writeText(cfg.epay_rip);
+    setRipCopied(true);
+    setTimeout(() => setRipCopied(false), 2000);
+  }
+
+  async function submitOrder(
+    e: React.FormEvent,
+    items: CartItem[],
+    isCartOrder: boolean
+  ) {
+    e.preventDefault();
+    if (items.length === 0) return;
     if (!name.trim() || !phone.trim() || !commune.trim()) return setError(t.errFields);
     setError("");
     setSubmitting(true);
     try {
-      const total = selected.price * qty;
+      const subtotal = items.reduce((s, it) => s + it.price * it.quantity, 0);
+      const { shipping, discPct, discountAmount, finalTotal } = computeTotals(subtotal);
       const res = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -97,18 +229,28 @@ export default function HomePage() {
           wilaya,
           commune: commune.trim(),
           deliveryType,
-          productId: selected.id,
-          productName: selected.name,
-          size,
-          color: "الافتراضي",
-          quantity: qty,
-          shippingFee: 0,
-          totalPrice: total
+          paymentMethod,
+          discountPct: discPct,
+          discountAmount,
+          receiptUrl,
+          note: note.trim(),
+          shippingFee: shipping,
+          totalPrice: finalTotal,
+          items: items.map((it) => ({
+            productId: it.productId,
+            productName: it.productName,
+            size: it.size,
+            quantity: it.quantity,
+            price: it.price
+          }))
         })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Error");
-      setOrderDone({ code: data.order_code, total });
+      setOrderDone({ code: data.order_code, total: finalTotal });
+      setNote("");
+      setReceiptUrl("");
+      if (isCartOrder) persistCart([]);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Error");
     } finally {
@@ -116,10 +258,206 @@ export default function HomePage() {
     }
   }
 
+  function renderCheckoutForm(items: CartItem[], isCartOrder: boolean) {
+    const subtotal = items.reduce((s, it) => s + it.price * it.quantity, 0);
+    const { shipping, discPct, discountAmount, finalTotal } = computeTotals(subtotal);
+    const homeFee = getShippingFee(subtotal, wilaya, "home");
+    const deskFee = getShippingFee(subtotal, wilaya, "desk");
+
+    return (
+      <form onSubmit={(e) => submitOrder(e, items, isCartOrder)} className="space-y-3.5 pt-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={t.fullName}
+            className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-3 text-sm text-[#F4EFE6] placeholder:text-white/35 focus:border-[#C9A96E] outline-none"
+          />
+          <input
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder={t.phone}
+            type="tel"
+            className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-3 text-sm text-[#F4EFE6] placeholder:text-white/35 focus:border-[#C9A96E] outline-none"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <select
+            value={wilaya}
+            onChange={(e) => setWilaya(e.target.value)}
+            className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-3 text-sm text-[#F4EFE6] focus:border-[#C9A96E] outline-none"
+          >
+            {WILAYAS.map((w) => (
+              <option key={w} value={w} className="bg-[#121216]">
+                {w}
+              </option>
+            ))}
+          </select>
+          <input
+            value={commune}
+            onChange={(e) => setCommune(e.target.value)}
+            placeholder={t.commune}
+            className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-3 text-sm text-[#F4EFE6] placeholder:text-white/35 focus:border-[#C9A96E] outline-none"
+          />
+        </div>
+
+        {/* Home vs Desk with live price */}
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => setDeliveryType("home")}
+            className={`py-2.5 px-2 rounded-xl text-xs font-medium border transition ${
+              deliveryType === "home"
+                ? "border-[#C9A96E] bg-[#C9A96E]/15 text-[#C9A96E]"
+                : "border-white/10 text-white/60"
+            }`}
+          >
+            {t.homeDelivery} ({homeFee === 0 ? t.free : `${homeFee} ${t.currency}`})
+          </button>
+          <button
+            type="button"
+            onClick={() => setDeliveryType("desk")}
+            className={`py-2.5 px-2 rounded-xl text-xs font-medium border transition ${
+              deliveryType === "desk"
+                ? "border-[#C9A96E] bg-[#C9A96E]/15 text-[#C9A96E]"
+                : "border-white/10 text-white/60"
+            }`}
+          >
+            {t.deskDelivery} ({deskFee === 0 ? t.free : `${deskFee} ${t.currency}`})
+          </button>
+        </div>
+
+        {/* Payment Method */}
+        {cfg.epay_enabled && (
+          <div className="space-y-2">
+            <label className="block text-xs text-[#F4EFE6]/65">{t.paymentMethod}</label>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPaymentMethod("cod")}
+                className={`py-2.5 px-2 rounded-xl text-xs font-medium border transition ${
+                  paymentMethod === "cod"
+                    ? "border-[#C9A96E] bg-[#C9A96E]/15 text-[#C9A96E]"
+                    : "border-white/10 text-white/60"
+                }`}
+              >
+                {t.payCod}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod("epay")}
+                className={`py-2.5 px-2 rounded-xl text-xs font-medium border transition flex items-center justify-center gap-1.5 ${
+                  paymentMethod === "epay"
+                    ? "border-[#C9A96E] bg-[#C9A96E]/15 text-[#C9A96E]"
+                    : "border-white/10 text-white/60"
+                }`}
+              >
+                <span>{t.payEpay}</span>
+                {cfg.epay_discount_pct > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                    -{cfg.epay_discount_pct}%
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {paymentMethod === "epay" && (
+              <div className="rounded-2xl bg-[#1A1A20] border border-[#C9A96E]/30 p-3.5 space-y-2.5 text-xs">
+                {cfg.epay_rip && (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[11px] text-[#F4EFE6]/60">{t.ripLabel}</p>
+                      <p className="font-bold text-[#C9A96E] truncate font-[family-name:var(--font-sans-lux)]">
+                        {cfg.epay_rip}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={copyRip}
+                      className="px-3 py-1.5 rounded-lg bg-[#C9A96E]/15 border border-[#C9A96E]/30 text-[#C9A96E] font-bold shrink-0"
+                    >
+                      {ripCopied ? t.copied : t.copyRip}
+                    </button>
+                  </div>
+                )}
+                <label className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-dashed border-[#C9A96E]/40 text-[#C9A96E] cursor-pointer hover:bg-[#C9A96E]/5">
+                  <span>
+                    {uploadingReceipt
+                      ? t.uploadingReceipt
+                      : receiptUrl
+                      ? t.receiptUploaded
+                      : t.uploadReceipt}
+                  </span>
+                  <input type="file" accept="image/*" onChange={handleReceiptUpload} className="hidden" />
+                </label>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Optional Customer Note */}
+        <textarea
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder={t.notePlaceholder}
+          rows={2}
+          className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm text-[#F4EFE6] placeholder:text-white/35 focus:border-[#C9A96E] outline-none"
+        />
+
+        {/* Price Summary */}
+        <div className="rounded-2xl bg-[#1A1A20] border border-white/10 p-3.5 space-y-1.5 text-xs">
+          <div className="flex justify-between text-[#F4EFE6]/70">
+            <span>{t.subtotal}</span>
+            <span>{subtotal.toLocaleString()} {t.currency}</span>
+          </div>
+          <div className="flex justify-between text-[#F4EFE6]/70">
+            <span>{t.shippingFee}</span>
+            <span className={shipping === 0 ? "text-emerald-400 font-bold" : ""}>
+              {shipping === 0 ? t.free : `${shipping.toLocaleString()} ${t.currency}`}
+            </span>
+          </div>
+          {discountAmount > 0 && (
+            <div className="flex justify-between text-emerald-400">
+              <span>{t.epayDiscount} (-{discPct}%)</span>
+              <span>-{discountAmount.toLocaleString()} {t.currency}</span>
+            </div>
+          )}
+          <div className="flex justify-between pt-1.5 border-t border-white/10 text-sm font-bold text-[#C9A96E]">
+            <span>{t.finalTotal}</span>
+            <span>{finalTotal.toLocaleString()} {t.currency}</span>
+          </div>
+        </div>
+
+        {error && <p className="text-xs text-red-400 text-center">{error}</p>}
+
+        <button
+          type="submit"
+          disabled={submitting || uploadingReceipt}
+          className="w-full py-3.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] font-bold text-sm shadow-[0_8px_28px_rgba(201,169,110,0.3)] hover:bg-[#d8ba82] transition disabled:opacity-50"
+        >
+          {submitting ? t.submitting : `${t.confirmOrder} — ${finalTotal.toLocaleString()} ${t.currency}`}
+        </button>
+      </form>
+    );
+  }
+
   const imgs = selected?.images?.length ? selected.images : [];
+  const cartCount = cart.reduce((s, it) => s + it.quantity, 0);
+  const cartSubtotal = cart.reduce((s, it) => s + it.price * it.quantity, 0);
+  const freeThreshold = cfg.free_shipping_threshold || 0;
+  const remainingForFree = Math.max(0, freeThreshold - cartSubtotal);
+  const freeProgress = freeThreshold > 0 ? Math.min(100, Math.round((cartSubtotal / freeThreshold) * 100)) : 0;
 
   return (
     <div dir={curLangObj.dir} className="min-h-screen bg-[#0B0B0D] text-[#F4EFE6]">
+      {/* Toast */}
+      {toast && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] px-5 py-2.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold shadow-2xl animate-fade-up">
+          {toast}
+        </div>
+      )}
+
       {/* Global Luxury Marquee */}
       <div className="bg-[#121216] border-b border-[#C9A96E]/15 overflow-hidden py-2" dir="ltr">
         <div className="animate-marquee text-[11px] font-medium tracking-wider text-[#C9A96E]/90 whitespace-nowrap">
@@ -130,29 +468,42 @@ export default function HomePage() {
         </div>
       </div>
 
-      {/* Sticky Glass Header with Top-Right Language Switcher */}
+      {/* Sticky Glass Header */}
       <header className="sticky top-0 z-30 backdrop-blur-xl bg-[#0B0B0D]/85 border-b border-[#C9A96E]/20">
         <div className="max-w-5xl mx-auto px-4 py-3 grid grid-cols-3 items-center">
-          {/* Left slot */}
-          <div className="flex items-center">
-            <span className="text-[10px] tracking-[0.22em] text-[#C9A96E]/75 font-bold uppercase font-[family-name:var(--font-sans-lux)] hidden sm:inline">
-              EST. 2026
-            </span>
+          {/* Left slot: Cart Button */}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setOrderDone(null);
+                setError("");
+                setCartOpen(true);
+              }}
+              className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#141418] border border-[#C9A96E]/35 text-xs font-bold text-[#C9A96E] hover:bg-[#C9A96E]/15 transition"
+            >
+              <span aria-hidden="true">🛍</span>
+              {cartCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-[10px] font-extrabold font-[family-name:var(--font-sans-lux)]">
+                  {cartCount}
+                </span>
+              )}
+            </button>
           </div>
 
-          {/* Centered Bold Brand */}
+          {/* Centered Luxury Serif Brand */}
           <a href="#" className="flex items-center justify-center gap-2 whitespace-nowrap" dir="ltr">
             <img
               src="/logo.webp"
               alt="C"
               className="w-8 h-8 object-contain drop-shadow-[0_0_12px_rgba(201,169,110,0.45)]"
             />
-            <span className="text-sm sm:text-lg font-extrabold tracking-[0.2em] text-[#F4EFE6] uppercase font-[family-name:var(--font-sans-lux)]">
+            <span className="text-base sm:text-xl font-semibold tracking-[0.22em] text-[#F4EFE6] uppercase font-[family-name:var(--font-serif-lux)]">
               CLOTHY STORE
             </span>
           </a>
 
-          {/* Top-Right Language Switcher Box */}
+          {/* Top-Right Language Switcher */}
           <div className="relative flex justify-end">
             <button
               type="button"
@@ -196,12 +547,9 @@ export default function HomePage() {
         </div>
       </header>
 
-      {/* Pure Typographic & Animated [C]LOTHY STORE Hero (No Hero Photo) */}
-      <section className="relative min-h-[58vh] sm:min-h-[64vh] flex items-center justify-center overflow-hidden border-b border-white/5 px-5 py-16">
-        {/* Radial Luxury Glow */}
+      {/* Luxury Editorial Hero */}
+      <section className="relative min-h-[56vh] sm:min-h-[62vh] flex items-center justify-center overflow-hidden border-b border-white/5 px-5 py-16">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_rgba(201,169,110,0.14)_0%,_rgba(11,11,13,1)_70%)] pointer-events-none" />
-
-        {/* Subtle Faint Watermark Logo in Background */}
         <img
           src="/logo.webp"
           alt=""
@@ -210,20 +558,19 @@ export default function HomePage() {
         />
 
         <div className="relative z-10 max-w-4xl mx-auto text-center space-y-6">
-          {/* Animated [C]LOTHY STORE Swoosh Lockup */}
-          <div className="space-y-2" dir="ltr">
+          <div className="space-y-1.5" dir="ltr">
             <div className="animate-swoosh-left flex items-center justify-center">
               <img
                 src="/logo.webp"
                 alt="C"
                 className="w-12 h-12 sm:w-16 sm:h-16 object-contain -mr-1 sm:-mr-1.5 drop-shadow-[0_0_24px_rgba(201,169,110,0.5)]"
               />
-              <span className="text-4xl sm:text-6xl font-extrabold tracking-[0.18em] text-[#F4EFE6] uppercase font-[family-name:var(--font-sans-lux)]">
+              <span className="text-5xl sm:text-7xl font-semibold tracking-[0.22em] text-[#F4EFE6] uppercase font-[family-name:var(--font-serif-lux)]">
                 LOTHY
               </span>
             </div>
             <div className="animate-swoosh-right">
-              <span className="inline-block text-xs sm:text-sm font-bold tracking-[0.52em] text-[#C9A96E] uppercase font-[family-name:var(--font-sans-lux)]">
+              <span className="inline-block text-xs sm:text-sm font-semibold tracking-[0.58em] text-[#C9A96E] uppercase font-[family-name:var(--font-serif-lux)]">
                 STORE
               </span>
             </div>
@@ -251,7 +598,6 @@ export default function HomePage() {
 
       {/* Collection Section */}
       <main id="collection" className="max-w-5xl mx-auto px-4 pt-8 pb-14">
-        {/* Category Pills */}
         <div className="flex items-center justify-between gap-3 mb-6">
           <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
             <button
@@ -264,7 +610,7 @@ export default function HomePage() {
             >
               {t.all}
             </button>
-            {categories.map((c) => (
+            {cfg.categories.map((c) => (
               <button
                 key={c}
                 onClick={() => setCat(c)}
@@ -283,7 +629,6 @@ export default function HomePage() {
           </span>
         </div>
 
-        {/* Lookbook Asymmetric Grid */}
         {loading ? (
           <div className="grid grid-cols-2 md:grid-cols-3 gap-x-3.5 gap-y-7">
             {[1, 2, 3, 4].map((i) => (
@@ -369,7 +714,7 @@ export default function HomePage() {
         <section className="mt-14 grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="rounded-2xl bg-[#121216] border border-white/5 p-4 flex items-center gap-3.5">
             <span className="w-10 h-10 rounded-full bg-[#C9A96E]/10 border border-[#C9A96E]/25 flex items-center justify-center text-[#C9A96E] text-sm font-bold shrink-0">
-              58
+              ⚡
             </span>
             <div>
               <p className="text-xs font-bold text-[#F4EFE6]">{t.trust1Title}</p>
@@ -382,7 +727,10 @@ export default function HomePage() {
             </span>
             <div>
               <p className="text-xs font-bold text-[#F4EFE6]">{t.trust2Title}</p>
-              <p className="text-[11px] text-[#F4EFE6]/55 mt-0.5">{t.trust2Sub}</p>
+              <p className="text-[11px] text-[#F4EFE6]/55 mt-0.5">
+                {t.trust2Sub}
+                {cfg.epay_enabled && cfg.epay_discount_pct > 0 ? ` (-${cfg.epay_discount_pct}%)` : ""}
+              </p>
             </div>
           </div>
           <div className="rounded-2xl bg-[#121216] border border-white/5 p-4 flex items-center gap-3.5">
@@ -400,13 +748,13 @@ export default function HomePage() {
       {/* Luxury Footer */}
       <footer className="border-t border-[#C9A96E]/15 py-9 text-center">
         <img src="/logo.webp" alt="CLOTHY" className="w-8 h-8 mx-auto opacity-85 mb-2.5" />
-        <p className="text-xs tracking-[0.22em] text-[#C9A96E] uppercase font-bold font-[family-name:var(--font-sans-lux)]">
+        <p className="text-sm tracking-[0.24em] text-[#C9A96E] uppercase font-semibold font-[family-name:var(--font-serif-lux)]">
           CLOTHY STORE
         </p>
         <p className="text-[11px] text-[#F4EFE6]/45 mt-1">{t.footerSub}</p>
       </footer>
 
-      {/* Zara-Inspired Product Drawer & Gallery */}
+      {/* Product Drawer */}
       {selected && (
         <div
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -416,9 +764,8 @@ export default function HomePage() {
             className="bg-[#121216] border border-[#C9A96E]/20 w-full sm:max-w-lg sm:rounded-3xl rounded-t-3xl max-h-[93vh] overflow-y-auto shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Swipeable Gallery */}
             <div
-              className="relative aspect-[3/4] sm:aspect-[4/3] bg-[#0B0B0D] overflow-hidden sm:rounded-t-3xl rounded-t-3xl"
+              className="relative aspect-[3/4] sm:aspect-[4/3] bg-[#0B0B0D] overflow-hidden rounded-t-3xl"
               onTouchStart={(e) => setTouchX(e.touches[0].clientX)}
               onTouchEnd={(e) => {
                 if (touchX === null || imgs.length < 2) return;
@@ -534,7 +881,7 @@ export default function HomePage() {
                   </button>
                 </div>
               ) : (
-                <form onSubmit={submitOrder} className="space-y-4">
+                <div className="space-y-4">
                   <div>
                     <label className="block text-xs text-[#F4EFE6]/65 mb-2">{t.chooseSize}</label>
                     <div className="flex flex-wrap gap-2">
@@ -592,81 +939,155 @@ export default function HomePage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <input
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder={t.fullName}
-                      className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-3 text-sm text-[#F4EFE6] placeholder:text-white/35 focus:border-[#C9A96E] outline-none"
-                    />
-                    <input
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder={t.phone}
-                      type="tel"
-                      className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-3 text-sm text-[#F4EFE6] placeholder:text-white/35 focus:border-[#C9A96E] outline-none"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <select
-                      value={wilaya}
-                      onChange={(e) => setWilaya(e.target.value)}
-                      className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-3 text-sm text-[#F4EFE6] focus:border-[#C9A96E] outline-none"
-                    >
-                      {WILAYAS.map((w) => (
-                        <option key={w} value={w} className="bg-[#121216]">
-                          {w}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      value={commune}
-                      onChange={(e) => setCommune(e.target.value)}
-                      placeholder={t.commune}
-                      className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-3 text-sm text-[#F4EFE6] placeholder:text-white/35 focus:border-[#C9A96E] outline-none"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setDeliveryType("home")}
-                      className={`py-2.5 rounded-xl text-xs font-medium border transition ${
-                        deliveryType === "home"
-                          ? "border-[#C9A96E] bg-[#C9A96E]/15 text-[#C9A96E]"
-                          : "border-white/10 text-white/60"
-                      }`}
-                    >
-                      {t.homeDelivery}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeliveryType("desk")}
-                      className={`py-2.5 rounded-xl text-xs font-medium border transition ${
-                        deliveryType === "desk"
-                          ? "border-[#C9A96E] bg-[#C9A96E]/15 text-[#C9A96E]"
-                          : "border-white/10 text-white/60"
-                      }`}
-                    >
-                      {t.deskDelivery}
-                    </button>
-                  </div>
-
-                  {error && <p className="text-xs text-red-400 text-center">{error}</p>}
-
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="w-full py-3.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] font-bold text-sm shadow-[0_8px_28px_rgba(201,169,110,0.3)] hover:bg-[#d8ba82] transition disabled:opacity-50"
-                  >
-                    {submitting
-                      ? t.submitting
-                      : `${t.confirmOrder} — ${(selected.price * qty).toLocaleString()} ${t.currency}`}
-                  </button>
-                </form>
+                  {!directCheckout ? (
+                    <div className="space-y-2.5 pt-1">
+                      {error && <p className="text-xs text-red-400 text-center">{error}</p>}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!size) return setError(t.errSize);
+                          setError("");
+                          setDirectCheckout(true);
+                        }}
+                        className="w-full py-3.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] font-bold text-sm shadow-[0_8px_28px_rgba(201,169,110,0.3)] hover:bg-[#d8ba82] transition"
+                      >
+                        {t.buyNow}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleAddToCart}
+                        className="w-full py-3.5 rounded-full bg-[#1A1A20] border border-[#C9A96E]/45 text-[#C9A96E] font-bold text-xs hover:bg-[#C9A96E]/10 transition"
+                      >
+                        🛍 {t.addToCart}
+                      </button>
+                    </div>
+                  ) : (
+                    renderCheckoutForm(
+                      [
+                        {
+                          productId: selected.id,
+                          productName: selected.name,
+                          price: selected.price,
+                          image: selected.images?.[0] || "",
+                          size,
+                          quantity: qty
+                        }
+                      ],
+                      false
+                    )
+                  )}
+                </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cart & Checkout Drawer */}
+      {cartOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setCartOpen(false)}
+        >
+          <div
+            className="bg-[#121216] border border-[#C9A96E]/25 w-full sm:max-w-lg sm:rounded-3xl rounded-t-3xl max-h-[92vh] overflow-y-auto p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h2 className="text-base font-bold text-[#C9A96E]">🛍 {t.cartTitle} ({cartCount})</h2>
+              <button
+                type="button"
+                onClick={() => setCartOpen(false)}
+                className="w-8 h-8 rounded-full bg-white/10 text-white text-xs flex items-center justify-center"
+              >
+                ✕
+              </button>
+            </div>
+
+            {orderDone ? (
+              <div className="p-5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-center space-y-2">
+                <div className="text-emerald-400 text-lg font-bold">{t.orderSuccess}</div>
+                <p className="text-sm text-[#F4EFE6]/80">
+                  {t.orderCode}: <span className="font-bold text-[#C9A96E]">{orderDone.code}</span>
+                </p>
+                <p className="text-xs text-[#F4EFE6]/55">
+                  {t.totalCod}: {orderDone.total.toLocaleString()} {t.currency}
+                </p>
+                <button
+                  onClick={() => setCartOpen(false)}
+                  className="mt-2 px-6 py-2.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold"
+                >
+                  {t.backToStore}
+                </button>
+              </div>
+            ) : cart.length === 0 ? (
+              <div className="text-center py-12 space-y-3">
+                <p className="text-sm text-[#F4EFE6]/50">{t.cartEmpty}</p>
+                <button
+                  type="button"
+                  onClick={() => setCartOpen(false)}
+                  className="px-6 py-2.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold"
+                >
+                  {t.backToStore}
+                </button>
+              </div>
+            ) : (
+              <>
+                {freeThreshold > 0 && (
+                  <div className="rounded-2xl bg-[#1A1A20] border border-[#C9A96E]/25 p-3 space-y-2">
+                    <p className="text-xs text-center font-medium text-[#F4EFE6]/90">
+                      {remainingForFree === 0
+                        ? `🎉 ${t.freeShipUnlocked}`
+                        : t.freeShipAway.replace("{amount}", `${remainingForFree.toLocaleString()} ${t.currency}`)}
+                    </p>
+                    <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full bg-[#C9A96E] transition-all duration-500"
+                        style={{ width: `${freeProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2.5 max-h-56 overflow-y-auto">
+                  {cart.map((it, idx) => (
+                    <div
+                      key={`${it.productId}-${it.size}`}
+                      className="flex items-center gap-3 bg-[#1A1A20] border border-white/10 rounded-2xl p-2.5"
+                    >
+                      {it.image && (
+                        <img src={it.image} alt="" className="w-12 h-14 rounded-xl object-cover shrink-0" />
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold truncate">{it.productName}</p>
+                        <p className="text-[11px] text-[#C9A96E]">
+                          {it.size} • {(it.price * it.quantity).toLocaleString()} {t.currency}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => updateCartQty(idx, -1)}
+                          className="w-6 h-6 rounded-full bg-white/10 text-xs font-bold"
+                        >
+                          -
+                        </button>
+                        <span className="text-xs font-bold">{it.quantity}</span>
+                        <button
+                          type="button"
+                          onClick={() => updateCartQty(idx, 1)}
+                          className="w-6 h-6 rounded-full bg-white/10 text-xs font-bold"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {renderCheckoutForm(cart, true)}
+              </>
+            )}
           </div>
         </div>
       )}
