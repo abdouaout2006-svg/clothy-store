@@ -106,6 +106,8 @@ export default function HomePage() {
 
   const [currency, setCurrency] = useState<CurrencyCode>("DZD");
   const [currOpen, setCurrOpen] = useState(false);
+  const [modalCurrOpen, setModalCurrOpen] = useState(false);
+  const [cartCurrOpen, setCartCurrOpen] = useState(false);
 
   const [products, setProducts] = useState<Product[]>([]);
   const [cfg, setCfg] = useState<SiteConfig>({
@@ -223,6 +225,8 @@ export default function HomePage() {
   function chooseCurrency(code: CurrencyCode) {
     setCurrency(code);
     setCurrOpen(false);
+    setModalCurrOpen(false);
+    setCartCurrOpen(false);
     if (typeof window !== "undefined") localStorage.setItem("clothy_curr", code);
   }
 
@@ -249,6 +253,7 @@ export default function HomePage() {
 
   function openProduct(p: Product) {
     setSelected(p);
+    setModalCurrOpen(false);
     setImgIdx(0);
     setViewMode("2d");
     const firstAvail = (p.sizes || []).find((s) => !s.startsWith("!")) || "";
@@ -1354,9 +1359,49 @@ export default function HomePage() {
                   </span>
                   <h2 className="text-xl lg:text-2xl font-bold text-[#F4EFE6] mt-0.5">{selected.name}</h2>
                 </div>
-                <span className="text-lg lg:text-xl font-bold text-[#C9A96E] whitespace-nowrap font-[family-name:var(--font-sans-lux)]">
-                  {formatMoney(selected.price, selected.id)}
-                </span>
+                <div className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setModalCurrOpen((o) => !o)}
+                    aria-label="Change currency"
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#1A1A20] border border-[#C9A96E]/40 hover:border-[#C9A96E] hover:bg-[#C9A96E]/10 transition cursor-pointer font-[family-name:var(--font-sans-lux)]"
+                  >
+                    <span className="text-base sm:text-lg lg:text-xl font-bold text-[#C9A96E] whitespace-nowrap">
+                      {formatMoney(selected.price, selected.id)}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-[#C9A96E]/15 text-[10px] font-extrabold text-[#C9A96E]">
+                      <span>{currency}</span>
+                      <span>▾</span>
+                    </span>
+                  </button>
+
+                  {modalCurrOpen && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setModalCurrOpen(false)} />
+                      <div
+                        className={`absolute top-12 ${
+                          isRtl ? "left-0" : "right-0"
+                        } z-50 w-44 rounded-2xl bg-[#141418]/98 backdrop-blur-xl border border-[#C9A96E]/35 shadow-2xl p-1.5 space-y-0.5`}
+                      >
+                        {CURRENCIES.map((c) => (
+                          <button
+                            key={c.code}
+                            type="button"
+                            onClick={() => chooseCurrency(c.code)}
+                            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition ${
+                              currency === c.code
+                                ? "bg-[#C9A96E] text-[#0B0B0D] font-bold"
+                                : "text-[#F4EFE6]/85 hover:bg-white/5"
+                            }`}
+                          >
+                            <span>{c.code}</span>
+                            <span className="text-[10px] opacity-75">{c.symbol}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
 
               {selected.description && (
@@ -1597,15 +1642,56 @@ export default function HomePage() {
             className="bg-[#121216] border border-[#C9A96E]/25 w-full sm:max-w-xl lg:max-w-2xl sm:rounded-3xl rounded-t-3xl max-h-[92vh] overflow-y-auto p-5 sm:p-7 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3 gap-2">
               <h2 className="text-base sm:text-lg font-bold text-[#C9A96E]">🛍 {t.cartTitle} ({cartCount})</h2>
-              <button
-                type="button"
-                onClick={() => setCartOpen(false)}
-                className="w-8 h-8 rounded-full bg-white/10 text-white text-xs flex items-center justify-center"
-              >
-                ✕
-              </button>
+              <div className="flex items-center gap-2">
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setCartCurrOpen((o) => !o)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#1A1A20] border border-[#C9A96E]/35 text-[11px] font-bold text-[#C9A96E] hover:bg-[#C9A96E]/15 transition font-[family-name:var(--font-sans-lux)]"
+                  >
+                    <span>{currency}</span>
+                    <span className="text-[9px] opacity-80">▾</span>
+                  </button>
+                  {cartCurrOpen && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setCartCurrOpen(false)} />
+                      <div
+                        className={`absolute top-10 ${
+                          isRtl ? "left-0" : "right-0"
+                        } z-50 w-40 rounded-2xl bg-[#141418]/98 backdrop-blur-xl border border-[#C9A96E]/35 shadow-2xl p-1.5 space-y-0.5`}
+                      >
+                        {CURRENCIES.map((c) => (
+                          <button
+                            key={c.code}
+                            type="button"
+                            onClick={() => chooseCurrency(c.code)}
+                            className={`w-full flex items-center justify-between px-3 py-1.5 rounded-xl text-xs font-medium transition ${
+                              currency === c.code
+                                ? "bg-[#C9A96E] text-[#0B0B0D] font-bold"
+                                : "text-[#F4EFE6]/85 hover:bg-white/5"
+                            }`}
+                          >
+                            <span>{c.code}</span>
+                            <span className="text-[10px] opacity-75">{c.symbol}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCartCurrOpen(false);
+                    setCartOpen(false);
+                  }}
+                  className="w-8 h-8 rounded-full bg-white/10 text-white text-xs flex items-center justify-center"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
 
             {orderDone ? (

@@ -95,25 +95,92 @@ html {
   animation: appearFromVoid 1.1s cubic-bezier(0.16, 1, 0.3, 1) 0.18s both;
 }
 
-/* Seasonal Glass Mannequin Continuous Loop Animations */
+/* Seasonal Full-Body Crystal Mannequin Continuous Loop Animations */
 @keyframes winterShiver {
   0%, 100% {
     transform: translateY(0px) rotate(0deg);
   }
-  18% {
-    transform: translateY(-1.5px) rotate(-1.4deg);
+  16% {
+    transform: translateY(-1px) rotate(-1.2deg);
   }
-  24% {
-    transform: translateY(-1.5px) rotate(1.4deg);
+  22% {
+    transform: translateY(-1px) rotate(1.2deg);
   }
-  30% {
-    transform: translateY(-1.5px) rotate(-1.1deg);
+  28% {
+    transform: translateY(-1px) rotate(-1deg);
   }
-  36% {
-    transform: translateY(-1px) rotate(0.9deg);
+  34% {
+    transform: translateY(-0.5px) rotate(0.8deg);
   }
   42% {
     transform: translateY(0px) rotate(0deg);
+  }
+}
+
+@keyframes winterArmsRub {
+  0%, 100% {
+    transform: translateX(0px) translateY(0px);
+  }
+  25% {
+    transform: translateX(-2px) translateY(-1.5px);
+  }
+  50% {
+    transform: translateX(2px) translateY(0px);
+  }
+  75% {
+    transform: translateX(-1.5px) translateY(-1px);
+  }
+}
+
+@keyframes summerWipe {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  35% {
+    transform: rotate(-8deg) translateY(-1px);
+  }
+  65% {
+    transform: rotate(5deg) translateY(0px);
+  }
+}
+
+@keyframes summerFan {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(12deg);
+  }
+  50% {
+    transform: rotate(-6deg);
+  }
+  75% {
+    transform: rotate(10deg);
+  }
+}
+
+@keyframes sweatDrop {
+  0% {
+    opacity: 0;
+    transform: translateY(0px);
+  }
+  35% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(9px);
+  }
+}
+
+@keyframes sunRaysPulse {
+  0%, 100% {
+    opacity: 0.65;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
   }
 }
 
@@ -122,23 +189,23 @@ html {
     transform: translateY(0px) rotate(0deg);
   }
   50% {
-    transform: translateY(-4px) rotate(0.9deg);
+    transform: translateY(-3px) rotate(0.6deg);
   }
 }
 
 @keyframes snowFall {
   0% {
-    transform: translateY(-8px) translateX(0px);
+    transform: translateY(-6px) translateX(0px);
     opacity: 0;
   }
-  20% {
-    opacity: 0.9;
+  15% {
+    opacity: 0.95;
   }
   85% {
-    opacity: 0.85;
+    opacity: 0.9;
   }
   100% {
-    transform: translateY(112px) translateX(6px);
+    transform: translateY(185px) translateX(6px);
     opacity: 0;
   }
 }
@@ -148,23 +215,12 @@ html {
     transform: translateY(-6px) translateX(0px) rotate(0deg);
     opacity: 0;
   }
-  25% {
-    opacity: 0.8;
+  20% {
+    opacity: 0.85;
   }
   100% {
-    transform: translateY(108px) translateX(-8px) rotate(160deg);
+    transform: translateY(180px) translateX(-10px) rotate(180deg);
     opacity: 0;
-  }
-}
-
-@keyframes sunPulse {
-  0%, 100% {
-    opacity: 0.45;
-    transform: translateX(-50%) scale(0.95);
-  }
-  50% {
-    opacity: 0.85;
-    transform: translateX(-50%) scale(1.15);
   }
 }
 
@@ -178,15 +234,36 @@ html {
 }
 
 .animate-winter-shiver {
-  animation: winterShiver 2.8s ease-in-out infinite;
+  animation: winterShiver 2.6s ease-in-out infinite;
+}
+
+.animate-winter-arms {
+  animation: winterArmsRub 1.8s ease-in-out infinite;
+}
+
+.animate-summer-wipe {
+  animation: summerWipe 3.2s ease-in-out infinite;
+}
+
+.animate-summer-fan {
+  animation: summerFan 1.6s ease-in-out infinite;
+}
+
+.animate-sweat-drop {
+  animation: sweatDrop 2.6s ease-in infinite;
+}
+
+.animate-sun-rays {
+  animation: sunRaysPulse 3s ease-in-out infinite;
+  transform-origin: 91px 11px;
 }
 
 .animate-season-float {
-  animation: seasonFloat 4.2s ease-in-out infinite;
+  animation: seasonFloat 4.4s ease-in-out infinite;
 }
 
 .animate-season-float-delayed {
-  animation: seasonFloat 4.2s ease-in-out 1.4s infinite;
+  animation: seasonFloat 4.4s ease-in-out 1.4s infinite;
 }
 
 .animate-snow-1 {
@@ -207,10 +284,6 @@ html {
 
 .animate-petal-2 {
   animation: petalDrift 5.1s ease-in-out 1.7s infinite;
-}
-
-.animate-sun-pulse {
-  animation: sunPulse 3.6s ease-in-out infinite;
 }
 
 .animate-orbit-slow {
