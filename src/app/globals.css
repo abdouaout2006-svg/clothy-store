@@ -289,3 +289,69 @@ html {
 .animate-orbit-slow {
   animation: orbitSpin 12s linear infinite;
 }
+
+
+@keyframes fullHeightFall {
+  0% {
+    transform: translate3d(0, 0px, 0) scale(0.75);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(-8px, 340px, 0) scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes fullHeightPetal {
+  0% {
+    transform: translate3d(0, 0px, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.95;
+  }
+  50% {
+    transform: translate3d(16px, 175px, 0) rotate(140deg);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(-12px, 350px, 0) rotate(290deg);
+    opacity: 0;
+  }
+}
+
+@keyframes fullHeightLeaf {
+  0% {
+    transform: translate3d(0, 0px, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  45% {
+    transform: translate3d(-18px, 165px, 0) rotate(160deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(14px, 350px, 0) rotate(340deg);
+    opacity: 0;
+  }
+}
+
+.animate-full-fall {
+  animation: fullHeightFall 3.2s linear infinite;
+}
+
+.animate-full-petal {
+  animation: fullHeightPetal 4s ease-in-out infinite;
+}
+
+.animate-full-leaf {
+  animation: fullHeightLeaf 3.8s ease-in-out infinite;
+}
