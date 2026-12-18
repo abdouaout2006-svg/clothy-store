@@ -155,6 +155,8 @@ export default function AdminPage() {
   // Per-size stock map: productId -> { sizeLabel: qty }
   const [productStock, setProductStock] = useState<Record<string, Record<string, number>>>({});
   const [savingStockId, setSavingStockId] = useState<string | null>(null);
+  const [prodDrafts, setProdDrafts] = useState<Record<string, { name: string; price: string; category: string }>>({});
+  const [savingProdId, setSavingProdId] = useState<string | null>(null);
 
   const [cfg, setCfg] = useState<SiteConfig>(DEFAULT_CFG);
   const [finance, setFinance] = useState<FinanceConfig>(DEFAULT_FINANCE);
@@ -211,7 +213,19 @@ export default function AdminPage() {
       }
       setLocationDrafts(drafts);
     }
-    if (pRes.ok) setProducts(await pRes.json());
+    if (pRes.ok) {
+      const pList: Product[] = await pRes.json();
+      setProducts(pList);
+      const nextDrafts: Record<string, { name: string; price: string; category: string }> = {};
+      for (const item of pList) {
+        nextDrafts[item.id] = {
+          name: item.name,
+          price: String(item.price),
+          category: item.category
+        };
+      }
+      setProdDrafts(nextDrafts);
+    }
     if (cRes.ok) {
       const c = await cRes.json();
       const merged = { ...DEFAULT_CFG, ...c };
@@ -539,6 +553,46 @@ export default function AdminPage() {
       body: JSON.stringify({ id: p.id, sizes: updated })
     });
     loadAll();
+  }
+
+  async function saveProductDetails(p: Product) {
+    const draft = prodDrafts[p.id];
+    if (!draft) return;
+    const nextPrice = Number(draft.price);
+    if (!draft.name.trim() || !Number.isFinite(nextPrice) || nextPrice < 0) {
+      notify("يرجى إدخال اسم وسعر صحيحين");
+      return;
+    }
+    setSavingProdId(p.id);
+    try {
+      const res = await fetch("/api/products", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: p.id,
+          name: draft.name.trim(),
+          price: Math.round(nextPrice),
+          category: draft.category
+        })
+      });
+      if (res.ok) {
+        const updated: Product = await res.json();
+        setProducts((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+        setProdDrafts((prev) => ({
+          ...prev,
+          [updated.id]: {
+            name: updated.name,
+            price: String(updated.price),
+            category: updated.category
+          }
+        }));
+        notify("تم تعديل سعر وقسم المنتج بنجاح ✓");
+      } else {
+        notify("تعذر حفظ التعديلات");
+      }
+    } finally {
+      setSavingProdId(null);
+    }
   }
 
   async function deleteProduct(id: string) {
@@ -1059,6 +1113,86 @@ export default function AdminPage() {
                           >
                             حذف
                           </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Inline Edit: Price, Section/Category & Name */}
+                    <div className="bg-[#1A1A20] border border-[#C9A96E]/25 rounded-xl p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-[#C9A96E]">تعديل السعر والقسم مباشرة:</span>
+                        <button
+                          type="button"
+                          disabled={savingProdId === p.id}
+                          onClick={() => saveProductDetails(p)}
+                          className="px-3 py-1 rounded-lg bg-[#C9A96E] text-[#0B0B0D] text-[11px] font-bold disabled:opacity-50"
+                        >
+                          {savingProdId === p.id ? "..." : "حفظ التعديل"}
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        value={prodDrafts[p.id]?.name ?? p.name}
+                        onChange={(e) =>
+                          setProdDrafts((prev) => ({
+                            ...prev,
+                            [p.id]: {
+                              name: e.target.value,
+                              price: prev[p.id]?.price ?? String(p.price),
+                              category: prev[p.id]?.category ?? p.category
+                            }
+                          }))
+                        }
+                        placeholder="اسم المنتج"
+                        className="w-full rounded-lg bg-[#121216] border border-white/10 px-2.5 py-1.5 text-xs text-[#F4EFE6] outline-none focus:border-[#C9A96E]"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="bg-[#121216] border border-white/10 rounded-lg px-2.5 py-1">
+                          <span className="block text-[9px] text-white/45">سعر البيع (دج)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={prodDrafts[p.id]?.price ?? String(p.price)}
+                            onChange={(e) =>
+                              setProdDrafts((prev) => ({
+                                ...prev,
+                                [p.id]: {
+                                  name: prev[p.id]?.name ?? p.name,
+                                  price: e.target.value,
+                                  category: prev[p.id]?.category ?? p.category
+                                }
+                              }))
+                            }
+                            className="w-full bg-transparent text-xs text-[#C9A96E] font-bold outline-none"
+                          />
+                        </div>
+                        <div className="bg-[#121216] border border-white/10 rounded-lg px-2 py-1">
+                          <span className="block text-[9px] text-white/45">القسم (Section)</span>
+                          <select
+                            value={prodDrafts[p.id]?.category ?? p.category}
+                            onChange={(e) =>
+                              setProdDrafts((prev) => ({
+                                ...prev,
+                                [p.id]: {
+                                  name: prev[p.id]?.name ?? p.name,
+                                  price: prev[p.id]?.price ?? String(p.price),
+                                  category: e.target.value
+                                }
+                              }))
+                            }
+                            className="w-full bg-[#121216] text-xs text-[#F4EFE6] font-bold outline-none"
+                          >
+                            {cfg.categories.map((catOpt) => (
+                              <option key={catOpt} value={catOpt} className="bg-[#121216]">
+                                {catOpt}
+                              </option>
+                            ))}
+                            {!cfg.categories.includes(p.category) && (
+                              <option value={p.category} className="bg-[#121216]">
+                                {p.category}
+                              </option>
+                            )}
+                          </select>
                         </div>
                       </div>
                     </div>

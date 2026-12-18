@@ -1,3 +1,4 @@
+import { randomInt } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 import { supabaseAdmin } from "@/lib/supabase";
@@ -33,7 +34,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const orderCode = "CS-" + Math.floor(1000 + Math.random() * 9000);
+    const orderCode = "CS-" + randomInt(100000, 999999);
 
     const items: OrderItemInput[] =
       Array.isArray(body.items) && body.items.length > 0
@@ -48,22 +49,50 @@ export async function POST(req: NextRequest) {
             }
           ];
 
-    const totalQty = items.reduce((s, it) => s + (Number(it.quantity) || 1), 0);
-    const summaryName =
-      items.length === 1
-        ? items[0].productName
-        : items.map((it) => `${it.productName} (${it.size}×${it.quantity})`).join(" + ");
-    const summarySize = items.length === 1 ? items[0].size : "متعدد";
-    const singleProdId = items.length === 1 && items[0].productId ? items[0].productId : null;
-
-    const subtotal = items.reduce(
-      (s, it) => s + (Number(it.price) || 0) * (Number(it.quantity) || 1),
-      0
+    // Verify product prices server-side against Supabase to prevent price tampering
+    const productIds = Array.from(
+      new Set(items.map((it) => it.productId).filter((pid): pid is string => typeof pid === "string" && pid.length > 0))
     );
-    const shippingFee = Math.max(0, Number(body.shippingFee) || 0);
+    const verifiedPriceMap: Record<string, { price: number; name: string }> = {};
+    if (productIds.length > 0) {
+      const { data: dbProds } = await supabaseAdmin
+        .from("products")
+        .select("id, price, name")
+        .in("id", productIds);
+      if (Array.isArray(dbProds)) {
+        for (const dp of dbProds) {
+          verifiedPriceMap[dp.id] = { price: Number(dp.price) || 0, name: dp.name };
+        }
+      }
+    }
+
+    const sanitizedItems: OrderItemInput[] = items.map((it) => {
+      const qty = Math.max(1, Math.min(50, Math.floor(Number(it.quantity) || 1)));
+      const verified = it.productId ? verifiedPriceMap[it.productId] : undefined;
+      return {
+        productId: it.productId || "",
+        productName: verified?.name || String(it.productName || "منتج"),
+        size: String(it.size || "-"),
+        quantity: qty,
+        price: verified ? verified.price : Math.max(0, Number(it.price) || 0)
+      };
+    });
+
+    const totalQty = sanitizedItems.reduce((s, it) => s + it.quantity, 0);
+    const summaryName =
+      sanitizedItems.length === 1
+        ? sanitizedItems[0].productName
+        : sanitizedItems.map((it) => `${it.productName} (${it.size}×${it.quantity})`).join(" + ");
+    const summarySize = sanitizedItems.length === 1 ? sanitizedItems[0].size : "متعدد";
+    const singleProdId =
+      sanitizedItems.length === 1 && sanitizedItems[0].productId ? sanitizedItems[0].productId : null;
+
+    const subtotal = sanitizedItems.reduce((s, it) => s + it.price * it.quantity, 0);
+    const shippingFee = Math.max(0, Math.min(10000, Math.round(Number(body.shippingFee) || 0)));
 
     const paymentMethod = body.paymentMethod === "epay" ? "epay" : "cod";
-    const epayDiscountPct = paymentMethod === "epay" ? Math.max(0, Number(body.discountPct) || 0) : 0;
+    const epayDiscountPct =
+      paymentMethod === "epay" ? Math.max(0, Math.min(90, Number(body.discountPct) || 0)) : 0;
     const epayDiscountAmount = Math.round((subtotal * epayDiscountPct) / 100);
 
     const rawPromo = typeof body.promoCode === "string" ? body.promoCode.trim().toUpperCase() : "";
@@ -84,10 +113,7 @@ export async function POST(req: NextRequest) {
 
     const totalDiscountAmount = epayDiscountAmount + promoDiscAmt;
     const computedFinalTotal = Math.max(0, subtotal - totalDiscountAmount + shippingFee);
-    const finalTotal =
-      typeof body.totalPrice === "number" && body.totalPrice >= 0
-        ? Math.round(body.totalPrice)
-        : computedFinalTotal;
+    const finalTotal = computedFinalTotal;
 
     const note = typeof body.note === "string" ? body.note.trim() : "";
     const receiptUrl = typeof body.receiptUrl === "string" ? body.receiptUrl.trim() : "";
@@ -104,7 +130,7 @@ export async function POST(req: NextRequest) {
       locationNote: "",
       stockDeducted: false,
       updatedAt: new Date().toISOString(),
-      items: items.map((it) => ({
+      items: sanitizedItems.map((it) => ({
         id: it.productId,
         name: it.productName,
         size: it.size,
@@ -151,7 +177,8 @@ export async function POST(req: NextRequest) {
     }
 
     if (process.env.RESEND_API_KEY && process.env.ADMIN_EMAIL) {
-      const resend = new Resend(process.env.RESEND_API_KEY);
+      try {
+        const resend = new Resend(process.env.RESEND_API_KEY);
       const itemsHtml = items
         .map(
           (it) =>
@@ -180,7 +207,8 @@ export async function POST(req: NextRequest) {
             <p><strong>الإجمالي النهائي:</strong> ${finalTotal.toLocaleString()} دج</p>
           </div>
         `
-      });
+        });
+      } catch {}
     }
 
     return NextResponse.json(order, { status: 201 });

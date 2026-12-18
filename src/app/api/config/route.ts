@@ -125,7 +125,11 @@ export async function GET() {
       .download("site-config.json");
     if (error || !data) return NextResponse.json(DEFAULT_CFG);
     const parsed = JSON.parse(await data.text());
-    return NextResponse.json(mergeConfig(parsed));
+    return NextResponse.json(mergeConfig(parsed), {
+      headers: {
+        "Cache-Control": "public, s-maxage=20, stale-while-revalidate=60"
+      }
+    });
   } catch {
     return NextResponse.json(DEFAULT_CFG);
   }
