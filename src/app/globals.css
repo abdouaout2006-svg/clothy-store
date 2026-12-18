@@ -355,3 +355,47 @@ html {
 .animate-full-leaf {
   animation: fullHeightLeaf 3.8s ease-in-out infinite;
 }
+
+
+@keyframes winterArmLeft {
+  0%, 100% { transform: rotate(-42deg) translate(16%, -8%); }
+  25% { transform: rotate(-50deg) translate(22%, -13%); }
+  50% { transform: rotate(-38deg) translate(14%, -6%); }
+  75% { transform: rotate(-48deg) translate(20%, -11%); }
+}
+
+@keyframes winterArmRight {
+  0%, 100% { transform: rotate(42deg) translate(-16%, -8%); }
+  25% { transform: rotate(50deg) translate(-22%, -13%); }
+  50% { transform: rotate(38deg) translate(-14%, -6%); }
+  75% { transform: rotate(48deg) translate(-20%, -11%); }
+}
+
+@keyframes summerArmWipe {
+  0%, 100% { transform: rotate(-118deg) translate(22%, -18%); }
+  45% { transform: rotate(-132deg) translate(32%, -26%); }
+  75% { transform: rotate(-112deg) translate(18%, -15%); }
+}
+
+@keyframes summerArmFan {
+  0%, 100% { transform: rotate(74deg) translate(-14%, -10%); }
+  25% { transform: rotate(98deg) translate(-24%, -18%); }
+  50% { transform: rotate(68deg) translate(-10%, -8%); }
+  75% { transform: rotate(94deg) translate(-22%, -16%); }
+}
+
+.animate-winter-arm-left {
+  animation: winterArmLeft 1.9s ease-in-out infinite;
+}
+
+.animate-winter-arm-right {
+  animation: winterArmRight 1.9s ease-in-out infinite;
+}
+
+.animate-summer-arm-wipe {
+  animation: summerArmWipe 3.4s ease-in-out infinite;
+}
+
+.animate-summer-arm-fan {
+  animation: summerArmFan 1.6s ease-in-out infinite;
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 type SeasonKey = "winter" | "spring" | "summer" | "autumn";
 
@@ -14,45 +14,169 @@ interface SeasonalMannequinsProps {
 }
 
 function getCurrentSeason(): SeasonKey {
-  const month = new Date().getMonth() + 1; // 1..12
+  const month = new Date().getMonth() + 1;
   if (month === 12 || month === 1 || month === 2) return "winter";
   if (month >= 3 && month <= 5) return "spring";
   if (month >= 6 && month <= 8) return "summer";
   return "autumn";
 }
 
-const SNOW_PARTICLES = [
-  { left: "22%", delay: "0s", dur: "3.2s", size: "text-xs sm:text-sm", char: "❄" },
-  { left: "48%", delay: "0.5s", dur: "2.8s", size: "text-[11px] sm:text-xs", char: "❄" },
-  { left: "72%", delay: "1.1s", dur: "3.5s", size: "text-xs", char: "❄" },
-  { left: "35%", delay: "1.6s", dur: "2.9s", size: "text-[10px]", char: "✦" },
-  { left: "62%", delay: "2.1s", dur: "3.3s", size: "text-[11px]", char: "❄" },
-  { left: "16%", delay: "2.4s", dur: "3.1s", size: "text-[10px]", char: "●" },
-  { left: "78%", delay: "0.8s", dur: "2.7s", size: "text-[9px]", char: "●" },
-  { left: "42%", delay: "1.3s", dur: "3.6s", size: "text-xs", char: "❄" },
-  { left: "56%", delay: "2.7s", dur: "3.0s", size: "text-[9px]", char: "●" },
-  { left: "28%", delay: "0.3s", dur: "3.4s", size: "text-[10px]", char: "❄" }
-];
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  rot: number;
+  vrot: number;
+  alpha: number;
+  phase: number;
+}
 
-const PETAL_PARTICLES = [
-  { left: "20%", delay: "0s", dur: "3.8s", w: "w-2.5 h-1.5", rot: "rotate-12" },
-  { left: "45%", delay: "0.7s", dur: "4.2s", w: "w-3 h-2", rot: "-rotate-12" },
-  { left: "70%", delay: "1.4s", dur: "3.6s", w: "w-2 h-1.5", rot: "rotate-45" },
-  { left: "32%", delay: "2.0s", dur: "4.4s", w: "w-2.5 h-1.5", rot: "-rotate-30" },
-  { left: "60%", delay: "2.6s", dur: "3.9s", w: "w-2 h-1", rot: "rotate-25" },
-  { left: "25%", delay: "1.1s", dur: "4.1s", w: "w-2.5 h-1.5", rot: "-rotate-15" },
-  { left: "75%", delay: "0.4s", dur: "3.7s", w: "w-2 h-1.5", rot: "rotate-30" }
-];
+function SeasonParticlesCanvas({ season }: { season: SeasonKey }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-const LEAF_PARTICLES = [
-  { left: "22%", delay: "0s", dur: "3.6s", color: "bg-amber-500" },
-  { left: "50%", delay: "0.6s", dur: "4.0s", color: "bg-orange-500" },
-  { left: "74%", delay: "1.2s", dur: "3.5s", color: "bg-amber-400" },
-  { left: "34%", delay: "1.9s", dur: "4.2s", color: "bg-orange-600" },
-  { left: "62%", delay: "2.5s", dur: "3.8s", color: "bg-amber-500" },
-  { left: "18%", delay: "1.0s", dur: "4.1s", color: "bg-yellow-600" },
-  { left: "78%", delay: "0.3s", dur: "3.7s", color: "bg-orange-500" }
-];
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let animId = 0;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const W = 260;
+    const H = 520;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.scale(dpr, dpr);
+
+    const count = season === "winter" ? 42 : season === "summer" ? 26 : 24;
+    const particles: Particle[] = Array.from({ length: count }, (_, i) => ({
+      x: 24 + ((i * 53) % (W - 48)),
+      y: ((i * 71) % (H - 40)) - 20,
+      vx: (Math.random() - 0.5) * 0.45,
+      vy:
+        season === "winter"
+          ? 0.9 + Math.random() * 1.1
+          : season === "summer"
+          ? 0.55 + Math.random() * 0.7
+          : 0.75 + Math.random() * 0.85,
+      size:
+        season === "winter"
+          ? 1.8 + Math.random() * 2.8
+          : season === "summer"
+          ? 1.4 + Math.random() * 2.2
+          : 3.5 + Math.random() * 3.5,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 0.05,
+      alpha: 0.55 + Math.random() * 0.45,
+      phase: Math.random() * Math.PI * 2
+    }));
+
+    let t = 0;
+    const render = () => {
+      t += 0.035;
+      ctx.clearRect(0, 0, W, H);
+
+      // Summer animated sunrays & pulsing golden corona
+      if (season === "summer") {
+        const sunX = W * 0.82;
+        const sunY = H * 0.1;
+        const pulse = 1 + Math.sin(t * 1.8) * 0.12;
+
+        // Sweeping volumetric sunbeams hitting mannequin
+        ctx.save();
+        ctx.translate(sunX, sunY);
+        ctx.rotate(Math.sin(t * 0.9) * 0.07);
+        const beamGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, 240);
+        beamGrad.addColorStop(0, "rgba(254, 240, 138, 0.52)");
+        beamGrad.addColorStop(0.35, "rgba(201, 169, 110, 0.20)");
+        beamGrad.addColorStop(1, "rgba(201, 169, 110, 0)");
+        ctx.fillStyle = beamGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, 240, Math.PI * 0.62, Math.PI * 0.96);
+        ctx.closePath();
+        ctx.fill();
+
+        // Sun core glow
+        const coreGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, 28 * pulse);
+        coreGrad.addColorStop(0, "rgba(255, 251, 214, 0.95)");
+        coreGrad.addColorStop(0.45, "rgba(253, 224, 71, 0.45)");
+        coreGrad.addColorStop(1, "rgba(253, 224, 71, 0)");
+        ctx.fillStyle = coreGrad;
+        ctx.beginPath();
+        ctx.arc(0, 0, 28 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      for (const p of particles) {
+        p.y += p.vy;
+        p.x += p.vx + Math.sin(t + p.phase) * (season === "winter" ? 0.35 : 0.75);
+        p.rot += p.vrot;
+
+        if (p.y > H - 24) {
+          p.y = -10;
+          p.x = 24 + Math.random() * (W - 48);
+        }
+        if (p.x < 12) p.x = W - 16;
+        if (p.x > W - 12) p.x = 16;
+
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.globalAlpha = p.alpha * (p.y > H - 65 ? Math.max(0, (H - 24 - p.y) / 41) : 1);
+
+        if (season === "winter") {
+          // Crisp crystalline snowflake / ice bead
+          const g = ctx.createRadialGradient(0, 0, 0, 0, 0, p.size * 1.6);
+          g.addColorStop(0, "#FFFFFF");
+          g.addColorStop(0.55, "#BAE6FD");
+          g.addColorStop(1, "rgba(186,230,253,0)");
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.size * 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (season === "spring") {
+          // Delicate sakura petal
+          ctx.fillStyle = "#FCE7F3";
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.size, p.size * 0.55, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (season === "summer") {
+          // Glistening sweat / golden light droplet
+          ctx.fillStyle = "#FDE68A";
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.size * 0.75, p.size * 1.25, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // Amber / burnt-copper autumn leaf
+          ctx.fillStyle = p.size > 5 ? "#D97706" : "#EA580C";
+          ctx.beginPath();
+          ctx.moveTo(0, -p.size);
+          ctx.quadraticCurveTo(p.size * 0.9, 0, 0, p.size);
+          ctx.quadraticCurveTo(-p.size * 0.9, 0, 0, -p.size);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      animId = requestAnimationFrame(render);
+    };
+
+    animId = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(animId);
+  }, [season]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 w-full h-full z-30"
+    />
+  );
+}
 
 export default function SeasonalMannequins({ labels }: SeasonalMannequinsProps) {
   const [activeSeason, setActiveSeason] = useState<SeasonKey>("winter");
@@ -65,43 +189,18 @@ export default function SeasonalMannequins({ labels }: SeasonalMannequinsProps) 
     key: SeasonKey;
     label: string;
     en: string;
-    img: string;
     accentText: string;
-    animClass: string;
   }[] = [
-    {
-      key: "winter",
-      label: labels.winter,
-      en: "WINTER",
-      img: "/mannequins/winter.webp",
-      accentText: "text-sky-200/85",
-      animClass: "animate-winter-shiver"
-    },
-    {
-      key: "spring",
-      label: labels.spring,
-      en: "SPRING",
-      img: "/mannequins/spring.webp",
-      accentText: "text-pink-200/85",
-      animClass: "animate-breeze-sway"
-    },
-    {
-      key: "summer",
-      label: labels.summer,
-      en: "SUMMER",
-      img: "/mannequins/summer.webp",
-      accentText: "text-[#C9A96E]",
-      animClass: "animate-summer-heat"
-    },
-    {
-      key: "autumn",
-      label: labels.autumn,
-      en: "AUTUMN",
-      img: "/mannequins/autumn.webp",
-      accentText: "text-amber-400/85",
-      animClass: "animate-breeze-sway-alt"
-    }
+    { key: "winter", label: labels.winter, en: "WINTER", accentText: "text-sky-200/85" },
+    { key: "spring", label: labels.spring, en: "SPRING", accentText: "text-pink-200/85" },
+    { key: "summer", label: labels.summer, en: "SUMMER", accentText: "text-[#C9A96E]" },
+    { key: "autumn", label: labels.autumn, en: "AUTUMN", accentText: "text-amber-400/85" }
   ];
+
+  const maskStyle: React.CSSProperties = {
+    WebkitMaskImage: "radial-gradient(ellipse 86% 94% at 50% 52%, #000 74%, transparent 100%)",
+    maskImage: "radial-gradient(ellipse 86% 94% at 50% 52%, #000 74%, transparent 100%)"
+  };
 
   return (
     <section
@@ -119,101 +218,95 @@ export default function SeasonalMannequins({ labels }: SeasonalMannequinsProps) 
                 isCurrent ? "z-20" : "z-10 opacity-95 hover:opacity-100"
               }`}
             >
-              {/* Standardized Equal-Height Stage; Current Season Scales Up & Steps Forward */}
+              {/* Standardized Equal-Height Stage; Current Season Automatically Promoted */}
               <div
-                className={`relative w-full h-[230px] sm:h-[360px] md:h-[430px] lg:h-[510px] flex items-end justify-center overflow-visible transition-transform duration-700 origin-bottom ${
+                className={`relative w-full h-[235px] sm:h-[365px] md:h-[435px] lg:h-[515px] flex items-end justify-center overflow-visible transition-transform duration-700 origin-bottom ${
                   isCurrent
                     ? "scale-[1.15] sm:scale-[1.16] -translate-y-1"
                     : "scale-100 group-hover:scale-[1.04]"
                 }`}
               >
-                {/* Live Full-Height Falling & Atmospheric Seasonal Particles */}
-                {s.key === "winter" && (
-                  <div className="pointer-events-none absolute inset-x-0 -top-4 bottom-4 z-30 overflow-visible">
-                    {SNOW_PARTICLES.map((p, idx) => (
-                      <span
-                        key={idx}
-                        style={{
-                          left: p.left,
-                          animationDelay: p.delay,
-                          animationDuration: p.dur
-                        }}
-                        className={`animate-full-fall absolute top-0 ${p.size} text-sky-100 drop-shadow-[0_0_8px_rgba(224,242,254,0.95)]`}
-                      >
-                        {p.char}
-                      </span>
-                    ))}
-                  </div>
-                )}
+                {/* Independent Real-Time 60fps Canvas Falling Snow / Petals / Sunrays / Leaves */}
+                <SeasonParticlesCanvas season={s.key} />
 
-                {s.key === "spring" && (
-                  <div className="pointer-events-none absolute inset-x-0 -top-4 bottom-4 z-30 overflow-visible">
-                    {PETAL_PARTICLES.map((p, idx) => (
-                      <span
-                        key={idx}
-                        style={{
-                          left: p.left,
-                          animationDelay: p.delay,
-                          animationDuration: p.dur
-                        }}
-                        className={`animate-full-petal absolute top-0 ${p.w} ${p.rot} rounded-full bg-gradient-to-br from-white via-pink-200 to-rose-300 shadow-[0_0_8px_rgba(251,207,232,0.85)]`}
+                {/* Articulated Living Crystal Figure */}
+                <div className="relative h-full aspect-[340/720] flex items-end justify-center overflow-visible">
+                  {s.key === "winter" && (
+                    <>
+                      {/* Shivering Crystal Body + Ground Snow Pile */}
+                      <img
+                        src="/mannequins/winter_body.webp"
+                        alt={s.label}
+                        style={maskStyle}
+                        className="animate-winter-shiver relative z-10 w-full h-full object-contain object-bottom mix-blend-lighten"
                       />
-                    ))}
-                  </div>
-                )}
-
-                {s.key === "summer" && (
-                  <div className="pointer-events-none absolute inset-0 z-30 overflow-visible">
-                    {/* Pulsing Golden Sun & Sweeping Rays */}
-                    <div className="animate-sun-pulse absolute right-[12%] top-[3%] w-16 h-16 sm:w-24 sm:h-24 rounded-full bg-[radial-gradient(circle,_rgba(253,224,71,0.55)_0%,_rgba(201,169,110,0.18)_48%,_transparent_75%)] blur-md" />
-                    <div className="animate-sun-rays absolute right-[16%] top-[7%] w-32 h-44 sm:w-48 sm:h-64 origin-top-right bg-[conic-gradient(from_205deg_at_85%_10%,_transparent_0deg,_rgba(253,224,71,0.28)_14deg,_transparent_28deg,_rgba(201,169,110,0.22)_42deg,_transparent_58deg)] blur-sm" />
-                    {/* Falling Glistening Sweat & Warm Gold Drops */}
-                    <span
-                      style={{ left: "46%", animationDelay: "0s", animationDuration: "2.4s" }}
-                      className="animate-full-fall absolute top-[16%] w-1.5 h-2.5 rounded-full bg-amber-100 shadow-[0_0_10px_#fde047]"
-                    />
-                    <span
-                      style={{ left: "54%", animationDelay: "0.9s", animationDuration: "2.7s" }}
-                      className="animate-full-fall absolute top-[20%] w-1.5 h-2 rounded-full bg-yellow-200 shadow-[0_0_8px_#fde047]"
-                    />
-                    <span
-                      style={{ left: "40%", animationDelay: "1.6s", animationDuration: "2.5s" }}
-                      className="animate-full-fall absolute top-[24%] w-1 h-2 rounded-full bg-amber-200"
-                    />
-                  </div>
-                )}
-
-                {s.key === "autumn" && (
-                  <div className="pointer-events-none absolute inset-x-0 -top-4 bottom-4 z-30 overflow-visible">
-                    {LEAF_PARTICLES.map((p, idx) => (
-                      <span
-                        key={idx}
-                        style={{
-                          left: p.left,
-                          animationDelay: p.delay,
-                          animationDuration: p.dur
-                        }}
-                        className={`animate-full-leaf absolute top-0 w-2.5 h-1.5 sm:w-3 sm:h-2 rounded-tl-full rounded-br-full ${p.color} shadow-[0_0_8px_rgba(217,119,6,0.75)]`}
+                      {/* Independent Articulated Crystal Arms Crossing & Rubbing Shoulders from Cold */}
+                      <img
+                        src="/mannequins/crystal_arm_l.webp"
+                        alt=""
+                        aria-hidden="true"
+                        style={{ transformOrigin: "52% 10%" }}
+                        className="animate-winter-arm-left pointer-events-none absolute left-[14%] top-[23%] w-[18%] h-[30%] object-contain mix-blend-lighten z-20"
                       />
-                    ))}
-                  </div>
-                )}
+                      <img
+                        src="/mannequins/crystal_arm_r.webp"
+                        alt=""
+                        aria-hidden="true"
+                        style={{ transformOrigin: "48% 10%" }}
+                        className="animate-winter-arm-right pointer-events-none absolute right-[14%] top-[23%] w-[18%] h-[30%] object-contain mix-blend-lighten z-20"
+                      />
+                    </>
+                  )}
 
-                {/* Borderless Cutout Crystal Mannequin with Screen/Lighten Blend so Zero Box Appears */}
-                <img
-                  src={s.img}
-                  alt={s.label}
-                  style={{
-                    WebkitMaskImage:
-                      "radial-gradient(ellipse 86% 94% at 50% 52%, #000 74%, transparent 100%)",
-                    maskImage:
-                      "radial-gradient(ellipse 86% 94% at 50% 52%, #000 74%, transparent 100%)"
-                  }}
-                  className={`${s.animClass} relative z-10 h-full w-auto max-w-none object-contain object-bottom mix-blend-lighten`}
-                />
+                  {s.key === "spring" && (
+                    <img
+                      src="/mannequins/spring.webp"
+                      alt={s.label}
+                      style={maskStyle}
+                      className="animate-breeze-sway relative z-10 w-full h-full object-contain object-bottom mix-blend-lighten"
+                    />
+                  )}
+
+                  {s.key === "summer" && (
+                    <>
+                      {/* Heat-Swaying Crystal Body + Golden Sun Sand */}
+                      <img
+                        src="/mannequins/summer_body.webp"
+                        alt={s.label}
+                        style={maskStyle}
+                        className="animate-summer-heat relative z-10 w-full h-full object-contain object-bottom mix-blend-lighten"
+                      />
+                      {/* Right Crystal Arm Raised Wiping Sweat Across Forehead */}
+                      <img
+                        src="/mannequins/crystal_arm_l.webp"
+                        alt=""
+                        aria-hidden="true"
+                        style={{ transformOrigin: "55% 12%" }}
+                        className="animate-summer-arm-wipe pointer-events-none absolute left-[14%] top-[23%] w-[18%] h-[30%] object-contain mix-blend-lighten z-20"
+                      />
+                      {/* Left Crystal Arm Raised Fanning Cool Air Toward Face */}
+                      <img
+                        src="/mannequins/crystal_arm_r.webp"
+                        alt=""
+                        aria-hidden="true"
+                        style={{ transformOrigin: "45% 12%" }}
+                        className="animate-summer-arm-fan pointer-events-none absolute right-[14%] top-[23%] w-[18%] h-[30%] object-contain mix-blend-lighten z-20"
+                      />
+                    </>
+                  )}
+
+                  {s.key === "autumn" && (
+                    <img
+                      src="/mannequins/autumn.webp"
+                      alt={s.label}
+                      style={maskStyle}
+                      className="animate-breeze-sway-alt relative z-10 w-full h-full object-contain object-bottom mix-blend-lighten"
+                    />
+                  )}
+                </div>
               </div>
 
-              {/* Clean Season Caption Directly Below Feet */}
+              {/* Clean Season Caption */}
               <div
                 className={`mt-2 sm:mt-3 text-center transition-transform duration-500 ${
                   isCurrent ? "scale-105" : ""
