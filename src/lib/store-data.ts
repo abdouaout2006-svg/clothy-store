@@ -1,0 +1,106 @@
+import { supabaseAdmin } from "@/lib/supabase";
+
+export interface StockConfig {
+  product_stock: Record<string, Record<string, number>>;
+}
+
+const STOCK_FILE = "product-stock.json";
+
+export async function readStockConfig(): Promise<StockConfig> {
+  try {
+    const { data, error } = await supabaseAdmin.storage
+      .from("product-images")
+      .download(STOCK_FILE);
+    if (error || !data) return { product_stock: {} };
+    const parsed = JSON.parse(await data.text());
+    return {
+      product_stock:
+        parsed?.product_stock && typeof parsed.product_stock === "object"
+          ? parsed.product_stock
+          : {}
+    };
+  } catch {
+    return { product_stock: {} };
+  }
+}
+
+export async function writeStockConfig(cfg: StockConfig): Promise<void> {
+  await supabaseAdmin.storage
+    .from("product-images")
+    .upload(STOCK_FILE, JSON.stringify(cfg), {
+      contentType: "application/json",
+      upsert: true
+    });
+}
+
+export interface PromoCodeItem {
+  code: string;
+  influencer: string;
+  discount_pct: number;
+  unlimited: boolean;
+  max_uses: number | null;
+  used_count: number;
+  total_revenue: number;
+  active: boolean;
+  created_at: string;
+}
+
+export function normalizePromoList(raw: unknown): PromoCodeItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const list: PromoCodeItem[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Partial<PromoCodeItem>;
+    const code = typeof obj.code === "string" ? obj.code.trim().toUpperCase() : "";
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    const unlimited = obj.unlimited === true;
+    const maxUses = unlimited
+      ? null
+      : Math.max(1, Math.floor(Number(obj.max_uses) || 100));
+    list.push({
+      code,
+      influencer: typeof obj.influencer === "string" ? obj.influencer.trim() : "",
+      discount_pct: Math.min(90, Math.max(1, Number(obj.discount_pct) || 10)),
+      unlimited,
+      max_uses: maxUses,
+      used_count: Math.max(0, Math.floor(Number(obj.used_count) || 0)),
+      total_revenue: Math.max(0, Number(obj.total_revenue) || 0),
+      active: obj.active !== false,
+      created_at: typeof obj.created_at === "string" ? obj.created_at : new Date().toISOString()
+    });
+  }
+  return list;
+}
+
+export async function readPromos(): Promise<PromoCodeItem[]> {
+  try {
+    const { data, error } = await supabaseAdmin.storage
+      .from("product-images")
+      .download("promo-codes.json");
+    if (error || !data) return [];
+    const parsed = JSON.parse(await data.text());
+    return normalizePromoList(parsed?.promos ?? parsed);
+  } catch {
+    return [];
+  }
+}
+
+export async function writePromos(promos: PromoCodeItem[]): Promise<void> {
+  const clean = normalizePromoList(promos);
+  const { error } = await supabaseAdmin.storage
+    .from("product-images")
+    .upload("promo-codes.json", JSON.stringify({ promos: clean }), {
+      contentType: "application/json",
+      upsert: true
+    });
+  if (error) throw new Error(error.message);
+}
+
+export function isPromoUsable(p: PromoCodeItem): boolean {
+  if (!p.active) return false;
+  if (p.unlimited) return true;
+  const cap = p.max_uses ?? 0;
+  return p.used_count < cap;
+}

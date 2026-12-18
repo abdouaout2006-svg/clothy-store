@@ -2,10 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 import { supabaseAdmin } from "@/lib/supabase";
 import { isAdminAuthenticated } from "@/lib/auth";
-import { readStockConfig, writeStockConfig } from "@/app/api/stock/route";
-import { isPromoUsable, readPromos, writePromos } from "@/app/api/promos/route";
+import {
+  isPromoUsable,
+  readPromos,
+  readStockConfig,
+  writePromos,
+  writeStockConfig
+} from "@/lib/store-data";
 
-export interface OrderItemInput {
+interface OrderItemInput {
   productId: string;
   productName: string;
   size: string;
@@ -61,7 +66,6 @@ export async function POST(req: NextRequest) {
     const epayDiscountPct = paymentMethod === "epay" ? Math.max(0, Number(body.discountPct) || 0) : 0;
     const epayDiscountAmount = Math.round((subtotal * epayDiscountPct) / 100);
 
-    // Server-side Promo Code validation & usage tracking
     const rawPromo = typeof body.promoCode === "string" ? body.promoCode.trim().toUpperCase() : "";
     let appliedPromoCode = "";
     let promoDiscPct = 0;
@@ -132,7 +136,6 @@ export async function POST(req: NextRequest) {
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-    // Update promo usage count and attributed revenue
     if (appliedPromoCode && promosList) {
       try {
         const idx = promosList.findIndex((p) => p.code === appliedPromoCode);
@@ -218,7 +221,6 @@ export async function PATCH(req: NextRequest) {
 
   const nextStatus = typeof status === "string" && status ? status : existing.status;
 
-  // Auto-decrement per-size stock ONLY when admin confirms the order for the first time
   const alreadyDeducted = parsedMeta.stockDeducted === true;
   if (nextStatus === "confirmed" && !alreadyDeducted) {
     try {
