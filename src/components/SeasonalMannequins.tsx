@@ -33,7 +33,13 @@ interface Particle {
   phase: number;
 }
 
-function SeasonParticlesCanvas({ season }: { season: SeasonKey }) {
+function LuxurySeasonCanvas({
+  season,
+  highlighted
+}: {
+  season: SeasonKey;
+  highlighted: boolean;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -44,119 +50,120 @@ function SeasonParticlesCanvas({ season }: { season: SeasonKey }) {
 
     let animId = 0;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const W = 260;
-    const H = 520;
+    const W = 240;
+    const H = 500;
     canvas.width = W * dpr;
     canvas.height = H * dpr;
     ctx.scale(dpr, dpr);
 
-    const count = season === "winter" ? 42 : season === "summer" ? 26 : 24;
+    // Refined minimalist particle count — calm, cinematic, never cluttering the crystal sculpture
+    const count = season === "winter" ? 11 : season === "summer" ? 7 : 7;
     const particles: Particle[] = Array.from({ length: count }, (_, i) => ({
-      x: 24 + ((i * 53) % (W - 48)),
-      y: ((i * 71) % (H - 40)) - 20,
-      vx: (Math.random() - 0.5) * 0.45,
+      x: 42 + ((i * 37) % (W - 84)),
+      y: ((i * 68) % (H - 95)),
+      vx: (Math.random() - 0.5) * 0.14,
       vy:
         season === "winter"
-          ? 0.9 + Math.random() * 1.1
+          ? 0.34 + Math.random() * 0.28
           : season === "summer"
-          ? 0.55 + Math.random() * 0.7
-          : 0.75 + Math.random() * 0.85,
+          ? 0.26 + Math.random() * 0.2
+          : 0.32 + Math.random() * 0.24,
       size:
         season === "winter"
-          ? 1.8 + Math.random() * 2.8
+          ? 1.5 + Math.random() * 1.4
           : season === "summer"
-          ? 1.4 + Math.random() * 2.2
-          : 3.5 + Math.random() * 3.5,
+          ? 1.2 + Math.random() * 1.0
+          : 2.8 + Math.random() * 2.0,
       rot: Math.random() * Math.PI * 2,
-      vrot: (Math.random() - 0.5) * 0.05,
-      alpha: 0.55 + Math.random() * 0.45,
+      vrot: (Math.random() - 0.5) * 0.022,
+      alpha: 0.48 + Math.random() * 0.35,
       phase: Math.random() * Math.PI * 2
     }));
 
     let t = 0;
     const render = () => {
-      t += 0.035;
+      t += 0.018;
       ctx.clearRect(0, 0, W, H);
 
-      // Summer animated sunrays & pulsing golden corona
-      if (season === "summer") {
-        const sunX = W * 0.82;
-        const sunY = H * 0.1;
-        const pulse = 1 + Math.sin(t * 1.8) * 0.12;
+      const intensity = highlighted ? 1.15 : 0.85;
 
-        // Sweeping volumetric sunbeams hitting mannequin
+      // Summer slow sweeping studio sunbeams
+      if (season === "summer") {
+        const sunX = W * 0.81;
+        const sunY = H * 0.1;
+        const breathe = 1 + Math.sin(t * 1.1) * 0.08;
+
         ctx.save();
         ctx.translate(sunX, sunY);
-        ctx.rotate(Math.sin(t * 0.9) * 0.07);
-        const beamGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, 240);
-        beamGrad.addColorStop(0, "rgba(254, 240, 138, 0.52)");
-        beamGrad.addColorStop(0.35, "rgba(201, 169, 110, 0.20)");
+        ctx.rotate(Math.sin(t * 0.55) * 0.045);
+
+        const beamGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, 215);
+        beamGrad.addColorStop(0, `rgba(254, 240, 138, ${0.34 * intensity})`);
+        beamGrad.addColorStop(0.4, `rgba(201, 169, 110, ${0.12 * intensity})`);
         beamGrad.addColorStop(1, "rgba(201, 169, 110, 0)");
         ctx.fillStyle = beamGrad;
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.arc(0, 0, 240, Math.PI * 0.62, Math.PI * 0.96);
+        ctx.arc(0, 0, 215, Math.PI * 0.63, Math.PI * 0.94);
         ctx.closePath();
         ctx.fill();
 
-        // Sun core glow
-        const coreGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, 28 * pulse);
-        coreGrad.addColorStop(0, "rgba(255, 251, 214, 0.95)");
-        coreGrad.addColorStop(0.45, "rgba(253, 224, 71, 0.45)");
+        const coreGrad = ctx.createRadialGradient(0, 0, 1, 0, 0, 22 * breathe);
+        coreGrad.addColorStop(0, `rgba(255, 251, 214, ${0.85 * intensity})`);
+        coreGrad.addColorStop(0.5, `rgba(253, 224, 71, ${0.3 * intensity})`);
         coreGrad.addColorStop(1, "rgba(253, 224, 71, 0)");
         ctx.fillStyle = coreGrad;
         ctx.beginPath();
-        ctx.arc(0, 0, 28 * pulse, 0, Math.PI * 2);
+        ctx.arc(0, 0, 22 * breathe, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
 
       for (const p of particles) {
         p.y += p.vy;
-        p.x += p.vx + Math.sin(t + p.phase) * (season === "winter" ? 0.35 : 0.75);
+        p.x += p.vx + Math.sin(t * 0.8 + p.phase) * (season === "winter" ? 0.18 : 0.42);
         p.rot += p.vrot;
 
-        if (p.y > H - 24) {
-          p.y = -10;
-          p.x = 24 + Math.random() * (W - 48);
+        if (p.y > H - 72) {
+          p.y = 8;
+          p.x = 42 + Math.random() * (W - 84);
         }
-        if (p.x < 12) p.x = W - 16;
-        if (p.x > W - 12) p.x = 16;
+        if (p.x < 30) p.x = W - 34;
+        if (p.x > W - 30) p.x = 34;
+
+        const topFade = Math.min(1, p.y / 36);
+        const botFade = p.y > H - 115 ? Math.max(0, (H - 72 - p.y) / 43) : 1;
 
         ctx.save();
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rot);
-        ctx.globalAlpha = p.alpha * (p.y > H - 65 ? Math.max(0, (H - 24 - p.y) / 41) : 1);
+        ctx.globalAlpha = p.alpha * topFade * botFade * intensity;
 
         if (season === "winter") {
-          // Crisp crystalline snowflake / ice bead
           const g = ctx.createRadialGradient(0, 0, 0, 0, 0, p.size * 1.6);
           g.addColorStop(0, "#FFFFFF");
-          g.addColorStop(0.55, "#BAE6FD");
+          g.addColorStop(0.6, "#BAE6FD");
           g.addColorStop(1, "rgba(186,230,253,0)");
           ctx.fillStyle = g;
           ctx.beginPath();
           ctx.arc(0, 0, p.size * 1.5, 0, Math.PI * 2);
           ctx.fill();
         } else if (season === "spring") {
-          // Delicate sakura petal
           ctx.fillStyle = "#FCE7F3";
           ctx.beginPath();
-          ctx.ellipse(0, 0, p.size, p.size * 0.55, 0, 0, Math.PI * 2);
+          ctx.ellipse(0, 0, p.size, p.size * 0.52, 0, 0, Math.PI * 2);
           ctx.fill();
         } else if (season === "summer") {
-          // Glistening sweat / golden light droplet
           ctx.fillStyle = "#FDE68A";
           ctx.beginPath();
-          ctx.ellipse(0, 0, p.size * 0.75, p.size * 1.25, 0, 0, Math.PI * 2);
+          ctx.ellipse(0, 0, p.size * 0.7, p.size * 1.25, 0, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          // Amber / burnt-copper autumn leaf
-          ctx.fillStyle = p.size > 5 ? "#D97706" : "#EA580C";
+          ctx.fillStyle = p.size > 3.8 ? "#D97706" : "#EA580C";
           ctx.beginPath();
           ctx.moveTo(0, -p.size);
-          ctx.quadraticCurveTo(p.size * 0.9, 0, 0, p.size);
-          ctx.quadraticCurveTo(-p.size * 0.9, 0, 0, -p.size);
+          ctx.quadraticCurveTo(p.size * 0.85, 0, 0, p.size);
+          ctx.quadraticCurveTo(-p.size * 0.85, 0, 0, -p.size);
           ctx.fill();
         }
         ctx.restore();
@@ -167,7 +174,7 @@ function SeasonParticlesCanvas({ season }: { season: SeasonKey }) {
 
     animId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(animId);
-  }, [season]);
+  }, [season, highlighted]);
 
   return (
     <canvas
@@ -179,27 +186,65 @@ function SeasonParticlesCanvas({ season }: { season: SeasonKey }) {
 }
 
 export default function SeasonalMannequins({ labels }: SeasonalMannequinsProps) {
-  const [activeSeason, setActiveSeason] = useState<SeasonKey>("winter");
+  const [defaultSeason, setDefaultSeason] = useState<SeasonKey>("winter");
+  const [hoveredSeason, setHoveredSeason] = useState<SeasonKey | null>(null);
 
   useEffect(() => {
-    setActiveSeason(getCurrentSeason());
+    setDefaultSeason(getCurrentSeason());
   }, []);
+
+  const focusedSeason = hoveredSeason ?? defaultSeason;
 
   const seasons: {
     key: SeasonKey;
     label: string;
     en: string;
     accentText: string;
+    figureAnim: string;
+    sheenAnim: string;
   }[] = [
-    { key: "winter", label: labels.winter, en: "WINTER", accentText: "text-sky-200/85" },
-    { key: "spring", label: labels.spring, en: "SPRING", accentText: "text-pink-200/85" },
-    { key: "summer", label: labels.summer, en: "SUMMER", accentText: "text-[#C9A96E]" },
-    { key: "autumn", label: labels.autumn, en: "AUTUMN", accentText: "text-amber-400/85" }
+    {
+      key: "winter",
+      label: labels.winter,
+      en: "WINTER",
+      accentText: "text-sky-200/85",
+      figureAnim: "animate-lux-winter",
+      sheenAnim: "animate-crystal-sheen-cool"
+    },
+    {
+      key: "spring",
+      label: labels.spring,
+      en: "SPRING",
+      accentText: "text-pink-200/85",
+      figureAnim: "animate-lux-breathe",
+      sheenAnim: "animate-crystal-sheen-soft"
+    },
+    {
+      key: "summer",
+      label: labels.summer,
+      en: "SUMMER",
+      accentText: "text-[#C9A96E]",
+      figureAnim: "animate-lux-summer",
+      sheenAnim: "animate-crystal-sheen-warm"
+    },
+    {
+      key: "autumn",
+      label: labels.autumn,
+      en: "AUTUMN",
+      accentText: "text-amber-400/85",
+      figureAnim: "animate-lux-breathe-alt",
+      sheenAnim: "animate-crystal-sheen-amber"
+    }
   ];
 
-  const maskStyle: React.CSSProperties = {
-    WebkitMaskImage: "radial-gradient(ellipse 86% 94% at 50% 52%, #000 74%, transparent 100%)",
-    maskImage: "radial-gradient(ellipse 86% 94% at 50% 52%, #000 74%, transparent 100%)"
+  const figureMask: React.CSSProperties = {
+    WebkitMaskImage: "radial-gradient(ellipse 80% 90% at 50% 48%, #000 72%, transparent 98%)",
+    maskImage: "radial-gradient(ellipse 80% 90% at 50% 48%, #000 72%, transparent 98%)"
+  };
+
+  const groundMask: React.CSSProperties = {
+    WebkitMaskImage: "radial-gradient(ellipse 84% 88% at 50% 62%, #000 74%, transparent 99%)",
+    maskImage: "radial-gradient(ellipse 84% 88% at 50% 62%, #000 74%, transparent 99%)"
   };
 
   return (
@@ -210,113 +255,72 @@ export default function SeasonalMannequins({ labels }: SeasonalMannequinsProps) 
     >
       <div className="grid grid-cols-4 items-end justify-items-center gap-0 sm:gap-2 lg:gap-4 overflow-visible">
         {seasons.map((s) => {
-          const isCurrent = activeSeason === s.key;
+          const isFocused = focusedSeason === s.key;
           return (
             <div
               key={s.key}
-              className={`group relative flex flex-col items-center w-full overflow-visible transition-all duration-700 ${
-                isCurrent ? "z-20" : "z-10 opacity-95 hover:opacity-100"
+              onMouseEnter={() => setHoveredSeason(s.key)}
+              onMouseLeave={() => setHoveredSeason(null)}
+              onClick={() => setHoveredSeason((prev) => (prev === s.key ? null : s.key))}
+              className={`group relative flex flex-col items-center w-full cursor-pointer overflow-visible transition-all duration-700 ${
+                isFocused ? "z-20 opacity-100" : "z-10 opacity-90 hover:opacity-100"
               }`}
             >
-              {/* Standardized Equal-Height Stage; Current Season Automatically Promoted */}
+              {/* Standardized Equal-Height Stage; Active/Hovered Season Smoothly Promoted */}
               <div
-                className={`relative w-full h-[235px] sm:h-[365px] md:h-[435px] lg:h-[515px] flex items-end justify-center overflow-visible transition-transform duration-700 origin-bottom ${
-                  isCurrent
+                className={`relative w-full h-[235px] sm:h-[365px] md:h-[435px] lg:h-[515px] flex items-end justify-center overflow-visible transition-transform duration-700 ease-out origin-bottom ${
+                  isFocused
                     ? "scale-[1.15] sm:scale-[1.16] -translate-y-1"
-                    : "scale-100 group-hover:scale-[1.04]"
+                    : "scale-100"
                 }`}
               >
-                {/* Independent Real-Time 60fps Canvas Falling Snow / Petals / Sunrays / Leaves */}
-                <SeasonParticlesCanvas season={s.key} />
+                {/* Slow Minimalist Atmospheric Particles & Sunbeams */}
+                <LuxurySeasonCanvas season={s.key} highlighted={isFocused} />
 
-                {/* Articulated Living Crystal Figure */}
+                {/* Layer Container: Ground Pile is 100% Stationary; Crystal Sculpture Moves Smoothly Above It */}
                 <div className="relative h-full aspect-[340/720] flex items-end justify-center overflow-visible">
-                  {s.key === "winter" && (
-                    <>
-                      {/* Shivering Crystal Body + Ground Snow Pile */}
-                      <img
-                        src="/mannequins/winter_body.webp"
-                        alt={s.label}
-                        style={maskStyle}
-                        className="animate-winter-shiver relative z-10 w-full h-full object-contain object-bottom mix-blend-lighten"
-                      />
-                      {/* Independent Articulated Crystal Arms Crossing & Rubbing Shoulders from Cold */}
-                      <img
-                        src="/mannequins/crystal_arm_l.webp"
-                        alt=""
-                        aria-hidden="true"
-                        style={{ transformOrigin: "52% 10%" }}
-                        className="animate-winter-arm-left pointer-events-none absolute left-[14%] top-[23%] w-[18%] h-[30%] object-contain mix-blend-lighten z-20"
-                      />
-                      <img
-                        src="/mannequins/crystal_arm_r.webp"
-                        alt=""
-                        aria-hidden="true"
-                        style={{ transformOrigin: "48% 10%" }}
-                        className="animate-winter-arm-right pointer-events-none absolute right-[14%] top-[23%] w-[18%] h-[30%] object-contain mix-blend-lighten z-20"
-                      />
-                    </>
-                  )}
+                  {/* Deep Ground Contact Shadow Anchoring the Mannequin to the Stage */}
+                  <div className="pointer-events-none absolute bottom-[1.2%] inset-x-[16%] h-4 rounded-full bg-black/90 blur-md z-0" />
 
-                  {s.key === "spring" && (
+                  {/* 1. Stationary Ground Accumulation Pile (Snow / Blossom Petals / Golden Sand / Autumn Leaves) */}
+                  <img
+                    src={`/mannequins/${s.key}_ground.webp`}
+                    alt=""
+                    aria-hidden="true"
+                    style={groundMask}
+                    className="pointer-events-none absolute inset-0 w-full h-full object-contain object-bottom mix-blend-lighten z-20"
+                  />
+
+                  {/* 2. Living Crystal Sculpture with Ultra-Smooth Editorial Breathing & Light Sheen */}
+                  <div
+                    className={`${s.figureAnim} relative w-full h-full flex items-end justify-center z-10`}
+                  >
                     <img
-                      src="/mannequins/spring.webp"
+                      src={`/mannequins/${s.key}_figure.webp`}
                       alt={s.label}
-                      style={maskStyle}
-                      className="animate-breeze-sway relative z-10 w-full h-full object-contain object-bottom mix-blend-lighten"
+                      style={figureMask}
+                      className="w-full h-full object-contain object-bottom mix-blend-lighten"
                     />
-                  )}
-
-                  {s.key === "summer" && (
-                    <>
-                      {/* Heat-Swaying Crystal Body + Golden Sun Sand */}
-                      <img
-                        src="/mannequins/summer_body.webp"
-                        alt={s.label}
-                        style={maskStyle}
-                        className="animate-summer-heat relative z-10 w-full h-full object-contain object-bottom mix-blend-lighten"
-                      />
-                      {/* Right Crystal Arm Raised Wiping Sweat Across Forehead */}
-                      <img
-                        src="/mannequins/crystal_arm_l.webp"
-                        alt=""
-                        aria-hidden="true"
-                        style={{ transformOrigin: "55% 12%" }}
-                        className="animate-summer-arm-wipe pointer-events-none absolute left-[14%] top-[23%] w-[18%] h-[30%] object-contain mix-blend-lighten z-20"
-                      />
-                      {/* Left Crystal Arm Raised Fanning Cool Air Toward Face */}
-                      <img
-                        src="/mannequins/crystal_arm_r.webp"
-                        alt=""
-                        aria-hidden="true"
-                        style={{ transformOrigin: "45% 12%" }}
-                        className="animate-summer-arm-fan pointer-events-none absolute right-[14%] top-[23%] w-[18%] h-[30%] object-contain mix-blend-lighten z-20"
-                      />
-                    </>
-                  )}
-
-                  {s.key === "autumn" && (
-                    <img
-                      src="/mannequins/autumn.webp"
-                      alt={s.label}
-                      style={maskStyle}
-                      className="animate-breeze-sway-alt relative z-10 w-full h-full object-contain object-bottom mix-blend-lighten"
+                    {/* Slow Studio Light Glint Travelling Down the Crystal Form */}
+                    <div
+                      aria-hidden="true"
+                      className={`${s.sheenAnim} pointer-events-none absolute inset-x-[24%] top-[8%] bottom-[18%] rounded-full mix-blend-screen opacity-40`}
                     />
-                  )}
+                  </div>
                 </div>
               </div>
 
               {/* Clean Season Caption */}
               <div
-                className={`mt-2 sm:mt-3 text-center transition-transform duration-500 ${
-                  isCurrent ? "scale-105" : ""
+                className={`mt-2 sm:mt-3 text-center transition-all duration-500 ${
+                  isFocused ? "scale-105" : "opacity-85"
                 }`}
               >
-                <p className="text-[10px] sm:text-sm font-bold tracking-[0.14em] text-[#F4EFE6] uppercase">
+                <p className="text-[10px] sm:text-sm font-bold tracking-[0.16em] text-[#F4EFE6] uppercase">
                   {s.label}
                 </p>
                 <p
-                  className={`text-[8px] sm:text-[10px] tracking-[0.26em] uppercase font-[family-name:var(--font-sans-lux)] ${s.accentText}`}
+                  className={`text-[8px] sm:text-[10px] tracking-[0.28em] uppercase font-[family-name:var(--font-sans-lux)] ${s.accentText}`}
                 >
                   {s.en}
                 </p>

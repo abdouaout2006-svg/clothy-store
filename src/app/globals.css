@@ -399,3 +399,72 @@ html {
 .animate-summer-arm-fan {
   animation: summerArmFan 1.6s ease-in-out infinite;
 }
+
+
+@keyframes luxWinterMotion {
+  0%, 100% { transform: translateY(0px) scaleY(1) rotate(0deg); }
+  22% { transform: translateY(-1.5px) scaleY(1.004) rotate(-0.35deg); }
+  30% { transform: translateY(-1.5px) scaleY(1.004) rotate(0.35deg); }
+  38% { transform: translateY(-1px) scaleY(1.003) rotate(-0.25deg); }
+  65% { transform: translateY(-2.5px) scaleY(1.006) rotate(0deg); }
+}
+
+@keyframes luxBreathe {
+  0%, 100% { transform: translateY(0px) scaleY(1) rotate(0deg); }
+  50% { transform: translateY(-3px) scaleY(1.007) rotate(0.35deg); }
+}
+
+@keyframes luxBreatheAlt {
+  0%, 100% { transform: translateY(0px) scaleY(1) rotate(0deg); }
+  50% { transform: translateY(-3px) scaleY(1.007) rotate(-0.35deg); }
+}
+
+@keyframes luxSummerMotion {
+  0%, 100% { transform: translateY(0px) scaleY(1) rotate(0deg); }
+  50% { transform: translateY(-2.5px) scaleY(1.006) rotate(-0.45deg); }
+}
+
+@keyframes crystalSheen {
+  0%, 100% { opacity: 0.08; transform: translateY(-18%); }
+  50% { opacity: 0.32; transform: translateY(18%); }
+}
+
+.animate-lux-winter {
+  transform-origin: bottom center;
+  animation: luxWinterMotion 5.6s ease-in-out infinite;
+}
+
+.animate-lux-breathe {
+  transform-origin: bottom center;
+  animation: luxBreathe 6.4s ease-in-out infinite;
+}
+
+.animate-lux-breathe-alt {
+  transform-origin: bottom center;
+  animation: luxBreatheAlt 6.8s ease-in-out infinite;
+}
+
+.animate-lux-summer {
+  transform-origin: bottom center;
+  animation: luxSummerMotion 6.0s ease-in-out infinite;
+}
+
+.animate-crystal-sheen-cool {
+  background: linear-gradient(180deg, transparent 0%, rgba(186,230,253,0.22) 50%, transparent 100%);
+  animation: crystalSheen 6.5s ease-in-out infinite;
+}
+
+.animate-crystal-sheen-soft {
+  background: linear-gradient(180deg, transparent 0%, rgba(251,207,232,0.18) 50%, transparent 100%);
+  animation: crystalSheen 7.2s ease-in-out infinite;
+}
+
+.animate-crystal-sheen-warm {
+  background: linear-gradient(180deg, transparent 0%, rgba(253,224,71,0.26) 50%, transparent 100%);
+  animation: crystalSheen 6.0s ease-in-out infinite;
+}
+
+.animate-crystal-sheen-amber {
+  background: linear-gradient(180deg, transparent 0%, rgba(245,158,11,0.20) 50%, transparent 100%);
+  animation: crystalSheen 7.0s ease-in-out infinite;
+}
