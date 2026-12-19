@@ -166,6 +166,12 @@ export default function HomePage() {
   const [vipSaving, setVipSaving] = useState(false);
   const [vipJoined, setVipJoined] = useState(false);
 
+  const [limitedMap, setLimitedMap] = useState<Record<string, { enabled: boolean; count: number }>>({});
+  const [notifyTarget, setNotifyTarget] = useState<Product | null>(null);
+  const [notifyEmail, setNotifyEmail] = useState("");
+  const [notifySaving, setNotifySaving] = useState(false);
+  const [notifyDoneIds, setNotifyDoneIds] = useState<Record<string, boolean>>({});
+
   useEffect(() => {
     const savedLang = typeof window !== "undefined" ? localStorage.getItem("clothy_lang") : null;
     if (savedLang && LANGUAGES.some((l) => l.code === savedLang)) {
@@ -195,11 +201,15 @@ export default function HomePage() {
 
     Promise.all([
       fetch("/api/products").then((r) => r.json()).catch(() => []),
-      fetch("/api/config").then((r) => r.json()).catch(() => null)
-    ]).then(([prods, c]) => {
+      fetch("/api/config").then((r) => r.json()).catch(() => null),
+      fetch("/api/limited").then((r) => r.json()).catch(() => ({}))
+    ]).then(([prods, c, lim]) => {
       if (Array.isArray(prods)) setProducts(prods);
       if (c && Array.isArray(c.categories)) {
         setCfg((prev) => ({ ...prev, ...c }));
+      }
+      if (lim && typeof lim === "object") {
+        setLimitedMap(lim);
       }
       setLoading(false);
     });
@@ -220,6 +230,40 @@ export default function HomePage() {
     setLang(code);
     setLangOpen(false);
     if (typeof window !== "undefined") localStorage.setItem("clothy_lang", code);
+  }
+
+  async function submitRestockAlert(product: Product, e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    const cleaned = notifyEmail.trim().toLowerCase();
+    if (!cleaned || !cleaned.includes("@") || !cleaned.includes(".")) {
+      setToast(lang === "ar" ? "يرجى إدخال بريد إلكتروني صحيح" : "Please enter a valid email");
+      setTimeout(() => setToast(""), 2400);
+      return;
+    }
+    setNotifySaving(true);
+    try {
+      const res = await fetch("/api/restock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId: product.id, email: cleaned })
+      });
+      if (res.ok) {
+        setNotifyDoneIds((prev) => ({ ...prev, [product.id]: true }));
+        setNotifyEmail("");
+        setNotifyTarget(null);
+        setToast(
+          lang === "ar"
+            ? "تم تسجيلك! سنرسل لك إيميلاً فور توفر القطعة ✓"
+            : "Subscribed! We'll email you once it's back in stock ✓"
+        );
+        setTimeout(() => setToast(""), 3200);
+      } else {
+        setToast(lang === "ar" ? "تعذر التسجيل، حاول مجدداً" : "Could not subscribe, please try again");
+        setTimeout(() => setToast(""), 2400);
+      }
+    } finally {
+      setNotifySaving(false);
+    }
   }
 
   function chooseCurrency(code: CurrencyCode) {
@@ -779,6 +823,63 @@ export default function HomePage() {
         </div>
       )}
 
+      {notifyTarget && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setNotifyTarget(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl bg-[#121216] border border-[#C9A96E]/35 p-5 space-y-3.5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[10px] tracking-[0.18em] text-[#C9A96E] uppercase font-[family-name:var(--font-sans-lux)]">
+                  Notify Me
+                </p>
+                <h3 dir="auto" className="text-sm font-bold text-[#F4EFE6] mt-0.5">
+                  {notifyTarget.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNotifyTarget(null)}
+                className="w-7 h-7 rounded-full bg-white/10 text-white/80 text-xs flex items-center justify-center"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-xs text-[#F4EFE6]/65 leading-relaxed">
+              {lang === "ar"
+                ? "اكتب بريدك الإلكتروني وسنرسل لك إشعاراً فور عودة هذه القطعة للمتوفر."
+                : "Leave your email and we'll notify you as soon as this piece is back in stock."}
+            </p>
+            <form onSubmit={(e) => submitRestockAlert(notifyTarget, e)} className="space-y-2.5">
+              <input
+                type="email"
+                required
+                value={notifyEmail}
+                onChange={(e) => setNotifyEmail(e.target.value)}
+                placeholder="email@example.com"
+                dir="ltr"
+                className="w-full rounded-xl bg-[#1A1A20] border border-white/15 px-3.5 py-2.5 text-sm text-[#F4EFE6] placeholder:text-white/35 focus:border-[#C9A96E] outline-none"
+              />
+              <button
+                type="submit"
+                disabled={notifySaving}
+                className="w-full py-2.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold disabled:opacity-60"
+              >
+                {notifySaving
+                  ? "..."
+                  : lang === "ar"
+                  ? "أعلمني فور التوفر"
+                  : "Notify Me When Available"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
       {toast && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] px-5 py-2.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold shadow-2xl animate-fade-up">
           {toast}
@@ -795,8 +896,131 @@ export default function HomePage() {
       </div>
 
       {/* Sticky Glass Header */}
-      <header className="sticky top-0 z-30 backdrop-blur-xl bg-[#0B0B0D]/85 border-b border-[#C9A96E]/20">
-        <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-3.5 grid grid-cols-3 items-center">
+      <header className="sticky top-0 z-30 backdrop-blur-md bg-[#0B0B0D]/90 border-b border-[#C9A96E]/20">
+        {/* Mobile-Only Compact 2-Row Header (zero overlap between brand C and currency/lang pills) */}
+        <div className="sm:hidden px-3.5 pt-2.5 pb-2 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <a href="#" className="flex items-center gap-1.5 whitespace-nowrap shrink-0" dir="ltr">
+              <img
+                src="/logo.webp"
+                alt="C"
+                className="w-7 h-7 object-contain drop-shadow-[0_0_10px_rgba(201,169,110,0.45)]"
+              />
+              <span className="text-sm font-semibold tracking-[0.18em] text-[#F4EFE6] uppercase font-[family-name:var(--font-serif-lux)]">
+                CLOTHY STORE
+              </span>
+            </a>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOrderDone(null);
+                setError("");
+                setCartOpen(true);
+              }}
+              className={`relative inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#141418] border text-xs font-bold text-[#C9A96E] shrink-0 transition-all duration-300 ${
+                cartPulse
+                  ? "scale-110 border-[#C9A96E] bg-[#C9A96E]/25"
+                  : "border-[#C9A96E]/35"
+              }`}
+            >
+              <span aria-hidden="true">🛍</span>
+              {cartCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-[10px] font-extrabold font-[family-name:var(--font-sans-lux)]">
+                  {cartCount}
+                </span>
+              )}
+            </button>
+          </div>
+
+          <div className="flex items-center justify-center gap-2">
+            <a
+              href="/track"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#141418] border border-white/10 text-[10px] font-medium text-[#F4EFE6]/80 whitespace-nowrap"
+            >
+              <span>📦</span>
+              <span>{t.trackOrderNav}</span>
+            </a>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrOpen((o) => !o);
+                  setLangOpen(false);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#141418] border border-white/15 text-[10px] font-bold text-[#F4EFE6]/85 font-[family-name:var(--font-sans-lux)]"
+              >
+                <span>{currency}</span>
+                <span className="text-[8px] opacity-75">▾</span>
+              </button>
+              {currOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setCurrOpen(false)} />
+                  <div className="absolute top-8 left-1/2 -translate-x-1/2 z-50 w-40 rounded-2xl bg-[#141418]/98 backdrop-blur-md border border-[#C9A96E]/30 shadow-2xl p-1.5 space-y-0.5">
+                    {CURRENCIES.map((c) => (
+                      <button
+                        key={c.code}
+                        type="button"
+                        onClick={() => chooseCurrency(c.code)}
+                        className={`w-full flex items-center justify-between px-3 py-1.5 rounded-xl text-xs font-medium transition ${
+                          currency === c.code
+                            ? "bg-[#C9A96E] text-[#0B0B0D] font-bold"
+                            : "text-[#F4EFE6]/80 hover:bg-white/5"
+                        }`}
+                      >
+                        <span>{c.code}</span>
+                        <span className="text-[10px] opacity-75">{c.symbol}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setLangOpen((o) => !o);
+                  setCurrOpen(false);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#141418] border border-[#C9A96E]/35 text-[10px] font-bold text-[#C9A96E] font-[family-name:var(--font-sans-lux)]"
+              >
+                <span aria-hidden="true">🌐</span>
+                <span>{curLangObj.short}</span>
+                <span className="text-[8px] opacity-75">▾</span>
+              </button>
+              {langOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setLangOpen(false)} />
+                  <div className="absolute top-8 left-1/2 -translate-x-1/2 z-50 w-40 rounded-2xl bg-[#141418]/98 backdrop-blur-md border border-[#C9A96E]/30 shadow-2xl p-1.5 space-y-0.5">
+                    {LANGUAGES.map((item) => (
+                      <button
+                        key={item.code}
+                        type="button"
+                        onClick={() => chooseLang(item.code)}
+                        className={`w-full flex items-center justify-between px-3 py-1.5 rounded-xl text-xs font-medium transition ${
+                          lang === item.code
+                            ? "bg-[#C9A96E] text-[#0B0B0D] font-bold"
+                            : "text-[#F4EFE6]/80 hover:bg-white/5"
+                        }`}
+                      >
+                        <span>{item.label}</span>
+                        <span className="text-[10px] opacity-70 font-[family-name:var(--font-sans-lux)]">
+                          {item.short}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Desktop Header — 100% Unchanged */}
+        <div className="hidden sm:grid w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-3.5 grid-cols-3 items-center">
           <div className="flex items-center gap-2.5">
             <button
               ref={cartBtnRef}
@@ -860,7 +1084,7 @@ export default function HomePage() {
                   <div
                     className={`absolute top-11 ${
                       isRtl ? "left-0" : "right-0"
-                    } z-50 w-44 rounded-2xl bg-[#141418]/95 backdrop-blur-xl border border-[#C9A96E]/30 shadow-2xl p-1.5 space-y-0.5`}
+                    } z-50 w-44 rounded-2xl bg-[#141418]/95 backdrop-blur-md border border-[#C9A96E]/30 shadow-2xl p-1.5 space-y-0.5`}
                   >
                     {CURRENCIES.map((c) => (
                       <button
@@ -902,7 +1126,7 @@ export default function HomePage() {
                   <div
                     className={`absolute top-11 ${
                       isRtl ? "left-0" : "right-0"
-                    } z-50 w-44 rounded-2xl bg-[#141418]/95 backdrop-blur-xl border border-[#C9A96E]/30 shadow-2xl p-1.5 space-y-0.5`}
+                    } z-50 w-44 rounded-2xl bg-[#141418]/95 backdrop-blur-md border border-[#C9A96E]/30 shadow-2xl p-1.5 space-y-0.5`}
                   >
                     {LANGUAGES.map((item) => (
                       <button
@@ -1047,19 +1271,20 @@ export default function HomePage() {
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3.5 sm:gap-x-5 lg:gap-x-6 gap-y-8 lg:gap-y-10">
             {filtered.map((p, idx) => {
               const isFeatured = idx % 3 === 2;
+              const lim = limitedMap[p.id];
+              const isLimited = lim?.enabled === true;
               return (
-                <button
+                <div
                   key={p.id}
                   onClick={() => openProduct(p)}
-                  className={`group text-start focus:outline-none animate-fade-up ${
-                    isFeatured ? "col-span-2 md:col-span-1" : "col-span-1"
-                  }`}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") openProduct(p);
+                  }}
+                  className="group text-start focus:outline-none animate-fade-up col-span-1 cursor-pointer"
                 >
-                  <div
-                    className={`relative overflow-hidden rounded-2xl bg-[#141418] ${
-                      isFeatured ? "aspect-[16/10] md:aspect-[3/4]" : "aspect-[3/4]"
-                    }`}
-                  >
+                  <div className="relative overflow-hidden rounded-2xl bg-[#141418] aspect-[3/4]">
                     {p.images?.[0] ? (
                       <img
                         src={p.images[0]}
@@ -1074,29 +1299,60 @@ export default function HomePage() {
                       </div>
                     )}
 
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent opacity-60 group-hover:opacity-40 transition" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent opacity-60 group-hover:opacity-40 transition" />
 
-                    {isFeatured && p.in_stock && (
-                      <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-[#0B0B0D]/75 backdrop-blur-md border border-[#C9A96E]/35 text-[9px] tracking-[0.16em] text-[#C9A96E] uppercase font-[family-name:var(--font-sans-lux)]">
+                    {isLimited && (
+                      <span
+                        dir="ltr"
+                        className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#0B0B0D]/80 backdrop-blur-md border border-[#C9A96E]/60 text-[9px] font-bold tracking-[0.12em] text-[#C9A96E] uppercase font-[family-name:var(--font-sans-lux)] shadow-lg"
+                      >
+                        LIMITED{lim.count > 0 ? ` • ${lim.count}` : ""}
+                      </span>
+                    )}
+
+                    {isFeatured && p.in_stock && !isLimited && (
+                      <span className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-[#0B0B0D]/75 backdrop-blur-md border border-[#C9A96E]/35 text-[9px] tracking-[0.14em] text-[#C9A96E] uppercase font-[family-name:var(--font-sans-lux)]">
                         {t.featured}
                       </span>
                     )}
 
                     {!p.in_stock && (
-                      <span className="absolute top-3 right-3 px-3 py-1 rounded-full bg-red-600/95 text-white text-[10px] font-bold tracking-wider uppercase shadow-lg">
-                        SOLD OUT
-                      </span>
+                      <>
+                        <span className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-red-600/95 text-white text-[9px] sm:text-[10px] font-bold tracking-wider uppercase shadow-lg">
+                          SOLD OUT
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setNotifyEmail("");
+                            setNotifyTarget(p);
+                          }}
+                          className="absolute bottom-2.5 inset-x-2.5 py-1.5 px-2.5 rounded-full bg-[#0B0B0D]/88 hover:bg-[#C9A96E] hover:text-[#0B0B0D] border border-[#C9A96E]/60 text-[#C9A96E] text-[10px] sm:text-[11px] font-bold backdrop-blur-md transition shadow-lg"
+                        >
+                          {notifyDoneIds[p.id]
+                            ? lang === "ar"
+                              ? "✓ سيتم إشعارك"
+                              : "✓ Notified"
+                            : lang === "ar"
+                            ? "أعلمني عند التوفر"
+                            : "Notify Me"}
+                        </button>
+                      </>
                     )}
 
-                    {p.images?.length > 1 && (
+                    {p.in_stock && p.images?.length > 1 && (
                       <span className="absolute bottom-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-[10px] text-[#F4EFE6]/90 font-[family-name:var(--font-sans-lux)]">
                         1 / {p.images.length}
                       </span>
                     )}
                   </div>
 
-                  <div className="pt-3 px-0.5 flex items-baseline justify-between gap-2">
-                    <h2 className="text-sm sm:text-base font-medium text-[#F4EFE6] truncate group-hover:text-[#C9A96E] transition">
+                  <div className="pt-2.5 sm:pt-3 px-0.5 flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-0.5 sm:gap-2">
+                    <h2
+                      dir="auto"
+                      className="text-xs sm:text-base font-medium text-[#F4EFE6] truncate group-hover:text-[#C9A96E] transition"
+                    >
                       {p.name}
                     </h2>
                     <p
@@ -1104,12 +1360,12 @@ export default function HomePage() {
                         e.stopPropagation();
                         setCurrOpen((o) => !o);
                       }}
-                      className="text-sm sm:text-base font-bold text-[#C9A96E] whitespace-nowrap font-[family-name:var(--font-sans-lux)] hover:underline"
+                      className="text-xs sm:text-base font-bold text-[#C9A96E] whitespace-nowrap font-[family-name:var(--font-sans-lux)] hover:underline"
                     >
                       {formatMoney(p.price, p.id)}
                     </p>
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
@@ -1357,7 +1613,18 @@ export default function HomePage() {
                   <span className="text-[10px] tracking-[0.18em] text-[#C9A96E] uppercase font-[family-name:var(--font-sans-lux)]">
                     {selected.category}
                   </span>
-                  <h2 className="text-xl lg:text-2xl font-bold text-[#F4EFE6] mt-0.5">{selected.name}</h2>
+                  <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                    <h2 dir="auto" className="text-xl lg:text-2xl font-bold text-[#F4EFE6]">{selected.name}</h2>
+                    {limitedMap[selected.id]?.enabled && (
+                      <span
+                        dir="ltr"
+                        className="px-2.5 py-0.5 rounded-full bg-[#C9A96E]/15 border border-[#C9A96E]/55 text-[10px] font-bold tracking-[0.12em] text-[#C9A96E] uppercase font-[family-name:var(--font-sans-lux)]"
+                      >
+                        LIMITED EDITION
+                        {limitedMap[selected.id].count > 0 ? ` • ${limitedMap[selected.id].count}` : ""}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <div className="relative shrink-0">
                   <button
@@ -1381,7 +1648,7 @@ export default function HomePage() {
                       <div
                         className={`absolute top-12 ${
                           isRtl ? "left-0" : "right-0"
-                        } z-50 w-44 rounded-2xl bg-[#141418]/98 backdrop-blur-xl border border-[#C9A96E]/35 shadow-2xl p-1.5 space-y-0.5`}
+                        } z-50 w-44 rounded-2xl bg-[#141418]/98 backdrop-blur-md border border-[#C9A96E]/35 shadow-2xl p-1.5 space-y-0.5`}
                       >
                         {CURRENCIES.map((c) => (
                           <button
@@ -1409,8 +1676,41 @@ export default function HomePage() {
               )}
 
               {!selected.in_stock ? (
-                <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 text-center">
+                <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 space-y-3 text-center">
                   <p className="text-sm font-bold text-red-400">{t.soldOutMsg}</p>
+                  {notifyDoneIds[selected.id] ? (
+                    <p className="text-xs font-bold text-emerald-400">
+                      {lang === "ar"
+                        ? "✓ تم تسجيل بريدك — سنرسل لك إيميلاً فور توفر القطعة"
+                        : "✓ You're on the list — we'll email you once it's back!"}
+                    </p>
+                  ) : (
+                    <form
+                      onSubmit={(e) => submitRestockAlert(selected, e)}
+                      className="flex flex-col sm:flex-row gap-2 pt-1"
+                    >
+                      <input
+                        type="email"
+                        required
+                        value={notifyEmail}
+                        onChange={(e) => setNotifyEmail(e.target.value)}
+                        placeholder={lang === "ar" ? "أدخل بريدك الإلكتروني..." : "Enter your email..."}
+                        dir="ltr"
+                        className="flex-1 rounded-xl bg-[#1A1A20] border border-white/15 px-3.5 py-2.5 text-xs text-[#F4EFE6] placeholder:text-white/40 focus:border-[#C9A96E] outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={notifySaving}
+                        className="px-4 py-2.5 rounded-xl bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold whitespace-nowrap disabled:opacity-60"
+                      >
+                        {notifySaving
+                          ? "..."
+                          : lang === "ar"
+                          ? "أعلمني عند التوفر"
+                          : "Notify Me"}
+                      </button>
+                    </form>
+                  )}
                 </div>
               ) : orderDone ? (
                 <div className="p-5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-center space-y-2.5">
@@ -1660,7 +1960,7 @@ export default function HomePage() {
                       <div
                         className={`absolute top-10 ${
                           isRtl ? "left-0" : "right-0"
-                        } z-50 w-40 rounded-2xl bg-[#141418]/98 backdrop-blur-xl border border-[#C9A96E]/35 shadow-2xl p-1.5 space-y-0.5`}
+                        } z-50 w-40 rounded-2xl bg-[#141418]/98 backdrop-blur-md border border-[#C9A96E]/35 shadow-2xl p-1.5 space-y-0.5`}
                       >
                         {CURRENCIES.map((c) => (
                           <button

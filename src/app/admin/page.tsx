@@ -157,6 +157,10 @@ export default function AdminPage() {
   const [savingStockId, setSavingStockId] = useState<string | null>(null);
   const [prodDrafts, setProdDrafts] = useState<Record<string, { name: string; price: string; category: string }>>({});
   const [savingProdId, setSavingProdId] = useState<string | null>(null);
+  const [limitedMap, setLimitedMap] = useState<Record<string, { enabled: boolean; count: number }>>({});
+  const [newLimitedEnabled, setNewLimitedEnabled] = useState(false);
+  const [newLimitedCount, setNewLimitedCount] = useState("100");
+  const [savingLimitedId, setSavingLimitedId] = useState<string | null>(null);
 
   const [cfg, setCfg] = useState<SiteConfig>(DEFAULT_CFG);
   const [finance, setFinance] = useState<FinanceConfig>(DEFAULT_FINANCE);
@@ -187,14 +191,15 @@ export default function AdminPage() {
   }
 
   async function loadAll() {
-    const [oRes, pRes, cRes, fRes, vRes, sRes, prRes] = await Promise.all([
+    const [oRes, pRes, cRes, fRes, vRes, sRes, prRes, limRes] = await Promise.all([
       fetch("/api/orders"),
       fetch("/api/products"),
       fetch("/api/config"),
       fetch("/api/finance"),
       fetch("/api/vip"),
       fetch("/api/stock"),
-      fetch("/api/promos")
+      fetch("/api/promos"),
+      fetch("/api/limited")
     ]);
     if (oRes.status === 401) {
       setAuthed(false);
@@ -247,6 +252,10 @@ export default function AdminPage() {
     if (prRes.ok) {
       const pr = await prRes.json();
       if (Array.isArray(pr?.promos)) setPromos(pr.promos);
+    }
+    if (limRes.ok) {
+      const lm = await limRes.json();
+      if (lm && typeof lm === "object") setLimitedMap(lm);
     }
   }
 
@@ -523,23 +532,64 @@ export default function AdminPage() {
         };
         await saveFinance(nextFin);
       }
+      if (newLimitedEnabled && created?.id) {
+        await fetch("/api/limited", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            productId: created.id,
+            enabled: true,
+            count: Math.max(0, Math.floor(Number(newLimitedCount) || 0))
+          })
+        });
+      }
       setName("");
       setPrice("");
       setCostPrice("");
       setDesc("");
       setImages([]);
+      setNewLimitedEnabled(false);
+      setNewLimitedCount("100");
       setShowAddForm(false);
       loadAll();
     }
     setSavingProd(false);
   }
 
+  async function saveLimitedForProduct(productId: string, enabled: boolean, count: number) {
+    setSavingLimitedId(productId);
+    try {
+      const res = await fetch("/api/limited", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productId,
+          enabled,
+          count: Math.max(0, Math.floor(Number(count) || 0))
+        })
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setLimitedMap(updated);
+        notify(enabled ? "تم تفعيل شارة Limited Edition ✓" : "تم إخفاء شارة Limited Edition");
+      }
+    } finally {
+      setSavingLimitedId(null);
+    }
+  }
+
   async function toggleSoldOut(p: Product) {
-    await fetch("/api/products", {
+    const res = await fetch("/api/products", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: p.id, in_stock: !p.in_stock })
     });
+    if (res.ok) {
+      const updated = await res.json().catch(() => null);
+      if (updated?.notified_count && updated.notified_count > 0) {
+        notify(`تم إرجاع المنتج وإشعار ${updated.notified_count} زبون بالإيميل ✓`);
+      }
+    }
     loadAll();
   }
 
@@ -1033,6 +1083,30 @@ export default function AdminPage() {
                   placeholder="المقاسات (S, M, L, XL)"
                   className="w-full rounded-xl bg-[#1A1A20] border border-white/10 px-3.5 py-2.5 text-sm outline-none"
                 />
+                <div className="flex flex-wrap items-center gap-3 bg-[#1A1A20] border border-[#C9A96E]/25 rounded-xl px-3.5 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setNewLimitedEnabled((v) => !v)}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition ${
+                      newLimitedEnabled
+                        ? "bg-[#C9A96E] text-[#0B0B0D] border-[#C9A96E]"
+                        : "bg-red-500/15 text-red-300 border-red-500/35 line-through"
+                    }`}
+                  >
+                    Limited Edition
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-white/60">العدد المعروض:</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={newLimitedCount}
+                      onChange={(e) => setNewLimitedCount(e.target.value)}
+                      placeholder="100"
+                      className="w-24 rounded-lg bg-[#121216] border border-white/10 px-2.5 py-1 text-xs text-[#C9A96E] font-bold outline-none focus:border-[#C9A96E]"
+                    />
+                  </div>
+                </div>
                 <textarea
                   value={desc}
                   onChange={(e) => setDesc(e.target.value)}
@@ -1114,6 +1188,61 @@ export default function AdminPage() {
                             حذف
                           </button>
                         </div>
+                      </div>
+                    </div>
+
+                    {/* Limited Edition 1-Tap Toggle + Quantity Badge */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-[#1A1A20] border border-[#C9A96E]/25 rounded-xl px-3 py-2">
+                      <button
+                        type="button"
+                        disabled={savingLimitedId === p.id}
+                        onClick={() =>
+                          saveLimitedForProduct(
+                            p.id,
+                            !limitedMap[p.id]?.enabled,
+                            limitedMap[p.id]?.count ?? 100
+                          )
+                        }
+                        className={`px-3 py-1 rounded-full text-[11px] font-bold border transition ${
+                          limitedMap[p.id]?.enabled
+                            ? "bg-[#C9A96E] text-[#0B0B0D] border-[#C9A96E]"
+                            : "bg-red-500/15 text-red-300 border-red-500/35 line-through"
+                        }`}
+                      >
+                        Limited Edition {limitedMap[p.id]?.enabled ? "ON" : "OFF"}
+                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] text-white/55">العدد:</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={limitedMap[p.id]?.count ?? 100}
+                          onChange={(e) => {
+                            const nextCount = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                            setLimitedMap((prev) => ({
+                              ...prev,
+                              [p.id]: {
+                                enabled: prev[p.id]?.enabled === true,
+                                count: nextCount
+                              }
+                            }));
+                          }}
+                          className="w-16 rounded-lg bg-[#121216] border border-white/10 px-2 py-1 text-xs text-[#C9A96E] font-bold outline-none focus:border-[#C9A96E]"
+                        />
+                        <button
+                          type="button"
+                          disabled={savingLimitedId === p.id}
+                          onClick={() =>
+                            saveLimitedForProduct(
+                              p.id,
+                              limitedMap[p.id]?.enabled === true,
+                              limitedMap[p.id]?.count ?? 100
+                            )
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-[#C9A96E]/20 text-[#C9A96E] text-[10px] font-bold"
+                        >
+                          {savingLimitedId === p.id ? "..." : "حفظ"}
+                        </button>
                       </div>
                     </div>
 

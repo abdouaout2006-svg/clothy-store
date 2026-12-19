@@ -104,3 +104,80 @@ export function isPromoUsable(p: PromoCodeItem): boolean {
   const cap = p.max_uses ?? 0;
   return p.used_count < cap;
 }
+
+export interface LimitedEditionEntry {
+  enabled: boolean;
+  count: number;
+}
+
+export type LimitedEditionsMap = Record<string, LimitedEditionEntry>;
+
+const LIMITED_FILE = "limited-editions.json";
+
+export async function readLimitedEditions(): Promise<LimitedEditionsMap> {
+  try {
+    const { data, error } = await supabaseAdmin.storage
+      .from("product-images")
+      .download(LIMITED_FILE);
+    if (error || !data) return {};
+    const parsed = JSON.parse(await data.text());
+    if (!parsed || typeof parsed !== "object") return {};
+    const out: LimitedEditionsMap = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v && typeof v === "object") {
+        const entry = v as Partial<LimitedEditionEntry>;
+        out[k] = {
+          enabled: entry.enabled === true,
+          count: Math.max(0, Math.floor(Number(entry.count) || 0))
+        };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export async function writeLimitedEditions(map: LimitedEditionsMap): Promise<void> {
+  const { error } = await supabaseAdmin.storage
+    .from("product-images")
+    .upload(LIMITED_FILE, JSON.stringify(map), {
+      contentType: "application/json",
+      upsert: true
+    });
+  if (error) throw new Error(error.message);
+}
+
+export type RestockAlertsMap = Record<string, string[]>;
+
+const RESTOCK_FILE = "restock-alerts.json";
+
+export async function readRestockAlerts(): Promise<RestockAlertsMap> {
+  try {
+    const { data, error } = await supabaseAdmin.storage
+      .from("product-images")
+      .download(RESTOCK_FILE);
+    if (error || !data) return {};
+    const parsed = JSON.parse(await data.text());
+    if (!parsed || typeof parsed !== "object") return {};
+    const out: RestockAlertsMap = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (Array.isArray(v)) {
+        out[k] = v.filter((e): e is string => typeof e === "string" && e.includes("@"));
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export async function writeRestockAlerts(map: RestockAlertsMap): Promise<void> {
+  const { error } = await supabaseAdmin.storage
+    .from("product-images")
+    .upload(RESTOCK_FILE, JSON.stringify(map), {
+      contentType: "application/json",
+      upsert: true
+    });
+  if (error) throw new Error(error.message);
+}

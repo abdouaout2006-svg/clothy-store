@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabasePublic, supabaseAdmin } from "@/lib/supabase";
 import { isAdminAuthenticated } from "@/lib/auth";
+import { Resend } from "resend";
+import { readRestockAlerts, writeRestockAlerts } from "@/lib/store-data";
 
 export const dynamic = "force-dynamic";
 
@@ -82,6 +84,20 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "No fields to update" }, { status: 400 });
   }
 
+  let wasOutOfStock = false;
+  if (patch.in_stock === true) {
+    try {
+      const { data: prevRow } = await supabaseAdmin
+        .from("products")
+        .select("in_stock")
+        .eq("id", body.id)
+        .single();
+      if (prevRow && prevRow.in_stock === false) {
+        wasOutOfStock = true;
+      }
+    } catch {}
+  }
+
   const { data, error } = await supabaseAdmin
     .from("products")
     .update(patch)
@@ -89,7 +105,56 @@ export async function PATCH(req: NextRequest) {
     .select()
     .single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data);
+
+  let notifiedCount = 0;
+  if (wasOutOfStock && data?.in_stock === true) {
+    try {
+      const alerts = await readRestockAlerts();
+      const emails = alerts[body.id];
+      if (Array.isArray(emails) && emails.length > 0 && process.env.RESEND_API_KEY) {
+        const resend = new Resend(process.env.RESEND_API_KEY);
+        const fromAddr = process.env.EMAIL_FROM || "CLOTHY STORE <onboarding@resend.dev>";
+        const storeUrl = "https://clothy-store-kappa.vercel.app";
+        const imgUrl = Array.isArray(data.images) && data.images[0] ? data.images[0] : "";
+
+        for (const recipient of emails) {
+          try {
+            await resend.emails.send({
+              from: fromAddr,
+              to: recipient,
+              subject: `${data.name} is back in stock — CLOTHY STORE`,
+              html: `
+                <div style="font-family: Arial, sans-serif; background:#0B0B0D; color:#F4EFE6; padding:28px; border-radius:16px; max-width:520px; margin:auto;">
+                  <div style="text-align:center; margin-bottom:20px;">
+                    <span style="letter-spacing:0.28em; color:#C9A96E; font-weight:bold; font-size:18px;">CLOTHY STORE</span>
+                  </div>
+                  ${imgUrl ? `<div style="text-align:center; margin-bottom:20px;"><img src="${imgUrl}" alt="${data.name}" style="max-width:260px; border-radius:12px;" /></div>` : ""}
+                  <h2 dir="auto" style="margin:0 0 10px; font-size:20px; text-align:center; color:#F4EFE6;">${data.name}</h2>
+                  <p dir="rtl" style="font-size:14px; color:#d4cfc5; text-align:center; line-height:1.7;">
+                    القطعة التي كنت تنتظرها متوفرة الآن من جديد في المتجر! الكمية محدودة — سارع بالطلب قبل نفادها مرة أخرى.
+                  </p>
+                  <p style="font-size:13px; color:#a8a29e; text-align:center;">
+                    Good news — the piece you requested is back in stock and ready to order.
+                  </p>
+                  <div style="text-align:center; margin-top:24px;">
+                    <a href="${storeUrl}" style="display:inline-block; background:#C9A96E; color:#0B0B0D; text-decoration:none; font-weight:bold; padding:12px 28px; border-radius:999px; font-size:13px;">
+                      تسوّق الآن / Shop Now
+                    </a>
+                  </div>
+                </div>
+              `
+            });
+            notifiedCount += 1;
+          } catch {}
+        }
+
+        delete alerts[body.id];
+        await writeRestockAlerts(alerts);
+      }
+    } catch {}
+  }
+
+  return NextResponse.json(notifiedCount > 0 ? { ...data, notified_count: notifiedCount } : data);
 }
 
 export async function DELETE(req: NextRequest) {

@@ -42,10 +42,12 @@ interface WeatherItem {
  */
 function RealWeatherCanvas({
   season,
-  highlighted
+  highlighted,
+  active
 }: {
   season: SeasonKey;
   highlighted: boolean;
+  active: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -54,9 +56,10 @@ function RealWeatherCanvas({
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    if (!active) return;
 
     let animId = 0;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = 1;
     const W = 250;
     const H = 510;
     canvas.width = W * dpr;
@@ -222,7 +225,7 @@ function RealWeatherCanvas({
 
     animId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(animId);
-  }, [season, highlighted]);
+  }, [season, highlighted, active]);
 
   return (
     <canvas
@@ -236,10 +239,35 @@ function RealWeatherCanvas({
 export default function SeasonalMannequins({ labels }: SeasonalMannequinsProps) {
   const [defaultSeason, setDefaultSeason] = useState<SeasonKey>("winter");
   const [hoveredSeason, setHoveredSeason] = useState<SeasonKey | null>(null);
+  const [inView, setInView] = useState(true);
+  const [tabVisible, setTabVisible] = useState(true);
+  const sectionRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     setDefaultSeason(getCurrentSeason());
+    const onVis = () => setTabVisible(!document.hidden);
+    document.addEventListener("visibilitychange", onVis);
+
+    const el = sectionRef.current;
+    let observer: IntersectionObserver | null = null;
+    if (el && typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (entry) setInView(entry.isIntersecting);
+        },
+        { rootMargin: "400px 0px", threshold: 0 }
+      );
+      observer.observe(el);
+    }
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      if (observer) observer.disconnect();
+    };
   }, []);
+
+  const isAnimating = inView && tabVisible;
 
   const focusedSeason = hoveredSeason ?? defaultSeason;
 
@@ -292,6 +320,7 @@ export default function SeasonalMannequins({ labels }: SeasonalMannequinsProps) 
 
   return (
     <section
+      ref={sectionRef}
       aria-label="Seasonal Crystal Mannequins Showcase"
       dir="ltr"
       className="w-full max-w-[1280px] mx-auto pt-10 sm:pt-14 pb-4 px-1 sm:px-6 select-none overflow-visible"
@@ -318,7 +347,7 @@ export default function SeasonalMannequins({ labels }: SeasonalMannequinsProps) 
                 }`}
               >
                 {/* Independent 60fps Atmospheric Weather Layer */}
-                <RealWeatherCanvas season={s.key} highlighted={isFocused} />
+                <RealWeatherCanvas season={s.key} highlighted={isFocused} active={isAnimating} />
 
                 <div className="relative h-full aspect-[340/720] flex items-end justify-center overflow-visible">
                   {/* Deep Ground Contact Shadow */}
