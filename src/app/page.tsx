@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { WILAYAS } from "@/lib/wilayas";
 import { CURRENCIES, CurrencyCode, LANGUAGES, Lang, TRANSLATIONS } from "@/lib/i18n";
 import SeasonalMannequins from "@/components/SeasonalMannequins";
+import Spin360Viewer from "@/components/Spin360Viewer";
 
 interface Product {
   id: string;
@@ -167,6 +168,7 @@ export default function HomePage() {
   const [vipJoined, setVipJoined] = useState(false);
 
   const [limitedMap, setLimitedMap] = useState<Record<string, { enabled: boolean; count: number }>>({});
+  const [spin360Map, setSpin360Map] = useState<Record<string, string[]>>({});
   const [notifyTarget, setNotifyTarget] = useState<Product | null>(null);
   const [notifyEmail, setNotifyEmail] = useState("");
   const [notifySaving, setNotifySaving] = useState(false);
@@ -202,14 +204,18 @@ export default function HomePage() {
     Promise.all([
       fetch("/api/products").then((r) => r.json()).catch(() => []),
       fetch("/api/config").then((r) => r.json()).catch(() => null),
-      fetch("/api/limited").then((r) => r.json()).catch(() => ({}))
-    ]).then(([prods, c, lim]) => {
+      fetch("/api/limited").then((r) => r.json()).catch(() => ({})),
+      fetch("/api/spin360").then((r) => r.json()).catch(() => ({}))
+    ]).then(([prods, c, lim, sp]) => {
       if (Array.isArray(prods)) setProducts(prods);
       if (c && Array.isArray(c.categories)) {
         setCfg((prev) => ({ ...prev, ...c }));
       }
       if (lim && typeof lim === "object") {
         setLimitedMap(lim);
+      }
+      if (sp && typeof sp === "object") {
+        setSpin360Map(sp);
       }
       setLoading(false);
     });
@@ -1517,8 +1523,14 @@ export default function HomePage() {
                       </>
                     )}
                   </>
+                ) : spin360Map[selected.id]?.length >= 2 ? (
+                  <Spin360Viewer
+                    frames={spin360Map[selected.id]}
+                    name={selected.name}
+                    isRtl={isRtl}
+                  />
                 ) : (
-                  /* Empty Luxury 360° Studio Stage Ready for Stage 6 Outfit Models */
+                  /* Empty Luxury 360° Studio Stage (Coming Soon) */
                   <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center relative bg-[radial-gradient(circle_at_center,_rgba(201,169,110,0.16)_0%,_rgba(11,11,13,1)_72%)]">
                     <div className="relative w-44 h-44 sm:w-52 sm:h-52 flex items-center justify-center">
                       {/* Rotating Golden Orbital Ring */}

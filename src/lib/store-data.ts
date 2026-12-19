@@ -181,3 +181,38 @@ export async function writeRestockAlerts(map: RestockAlertsMap): Promise<void> {
     });
   if (error) throw new Error(error.message);
 }
+
+export type Spin360Map = Record<string, string[]>;
+
+const SPIN360_FILE = "spin-360.json";
+
+export async function readSpin360(): Promise<Spin360Map> {
+  try {
+    const { data, error } = await supabaseAdmin.storage
+      .from("product-images")
+      .download(SPIN360_FILE);
+    if (error || !data) return {};
+    const parsed = JSON.parse(await data.text());
+    if (!parsed || typeof parsed !== "object") return {};
+    const out: Spin360Map = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (Array.isArray(v)) {
+        const clean = v.filter((u): u is string => typeof u === "string" && u.trim().length > 0);
+        if (clean.length > 0) out[k] = clean;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export async function writeSpin360(map: Spin360Map): Promise<void> {
+  const { error } = await supabaseAdmin.storage
+    .from("product-images")
+    .upload(SPIN360_FILE, JSON.stringify(map), {
+      contentType: "application/json",
+      upsert: true
+    });
+  if (error) throw new Error(error.message);
+}

@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { WILAYAS } from "@/lib/wilayas";
 import { CURRENCIES, CurrencyCode } from "@/lib/i18n";
+import Spin360Viewer from "@/components/Spin360Viewer";
 
 interface Product {
   id: string;
@@ -86,6 +87,8 @@ interface FinanceConfig {
   ads_spend: number;
   extra_expenses: number;
   product_costs: Record<string, number>;
+  excluded_months?: string[];
+  excluded_orders?: string[];
 }
 
 const ORDER_STATUSES: { key: string; label: string; badge: string }[] = [
@@ -116,7 +119,9 @@ const DEFAULT_CFG: SiteConfig = {
 const DEFAULT_FINANCE: FinanceConfig = {
   ads_spend: 0,
   extra_expenses: 0,
-  product_costs: {}
+  product_costs: {},
+  excluded_months: [],
+  excluded_orders: []
 };
 
 function parseOrderMeta(raw?: string): ParsedOrderMeta | null {
@@ -128,7 +133,7 @@ function parseOrderMeta(raw?: string): ParsedOrderMeta | null {
   }
 }
 
-type Tab = "orders" | "products" | "promos" | "analytics" | "vip" | "storefront" | "settings";
+type Tab = "orders" | "products" | "promos" | "analytics" | "vip" | "storefront" | "settings" | "spin360";
 
 export default function AdminPage() {
   const [authed, setAuthed] = useState(false);
@@ -161,6 +166,9 @@ export default function AdminPage() {
   const [newLimitedEnabled, setNewLimitedEnabled] = useState(false);
   const [newLimitedCount, setNewLimitedCount] = useState("100");
   const [savingLimitedId, setSavingLimitedId] = useState<string | null>(null);
+  const [spin360Map, setSpin360Map] = useState<Record<string, string[]>>({});
+  const [uploading360Id, setUploading360Id] = useState<string | null>(null);
+  const [uploadingProdImgId, setUploadingProdImgId] = useState<string | null>(null);
 
   const [cfg, setCfg] = useState<SiteConfig>(DEFAULT_CFG);
   const [finance, setFinance] = useState<FinanceConfig>(DEFAULT_FINANCE);
@@ -191,7 +199,7 @@ export default function AdminPage() {
   }
 
   async function loadAll() {
-    const [oRes, pRes, cRes, fRes, vRes, sRes, prRes, limRes] = await Promise.all([
+    const [oRes, pRes, cRes, fRes, vRes, sRes, prRes, limRes, spRes] = await Promise.all([
       fetch("/api/orders"),
       fetch("/api/products"),
       fetch("/api/config"),
@@ -199,7 +207,8 @@ export default function AdminPage() {
       fetch("/api/vip"),
       fetch("/api/stock"),
       fetch("/api/promos"),
-      fetch("/api/limited")
+      fetch("/api/limited"),
+      fetch("/api/spin360")
     ]);
     if (oRes.status === 401) {
       setAuthed(false);
@@ -256,6 +265,10 @@ export default function AdminPage() {
     if (limRes.ok) {
       const lm = await limRes.json();
       if (lm && typeof lm === "object") setLimitedMap(lm);
+    }
+    if (spRes.ok) {
+      const sp = await spRes.json();
+      if (sp && typeof sp === "object") setSpin360Map(sp);
     }
   }
 
@@ -645,6 +658,219 @@ export default function AdminPage() {
     }
   }
 
+  async function uploadSingleBlobToStorage(blob: Blob, filename: string): Promise<string> {
+    const fd = new FormData();
+    fd.append("file", blob, filename);
+    const res = await fetch("/api/upload", { method: "POST", body: fd });
+    if (!res.ok) throw new Error("Upload failed");
+    const data = await res.json();
+    if (!data?.url) throw new Error("Missing uploaded URL");
+    return data.url;
+  }
+
+  async function saveSpinFrames(productId: string, frames: string[], msg: string) {
+    const res = await fetch("/api/spin360", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ productId, frames })
+    });
+    if (res.ok) {
+      const updated = await res.json();
+      setSpin360Map(updated);
+      notify(msg);
+    } else {
+      notify("تعذر حفظ صور 360°");
+    }
+  }
+
+  async function handleUpload360Grid(productId: string, file: File) {
+    setUploading360Id(productId);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error("Read error"));
+        reader.readAsDataURL(file);
+      });
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("Image load error"));
+        el.src = dataUrl;
+      });
+
+      const cols = 4;
+      const rows = 2;
+      const cellW = img.naturalWidth / cols;
+      const cellH = img.naturalHeight / rows;
+      // Trim 2% inside each cell edge to cleanly eliminate white divider lines
+      const padX = cellW * 0.02;
+      const padY = cellH * 0.02;
+
+      const uploadedUrls: string[] = [];
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const canvas = document.createElement("canvas");
+          const outW = 680;
+          const outH = Math.round(outW * ((cellH - padY * 2) / (cellW - padX * 2)));
+          canvas.width = outW;
+          canvas.height = Math.max(400, outH);
+          const ctx = canvas.getContext("2d");
+          if (!ctx) throw new Error("Canvas unavailable");
+          ctx.drawImage(
+            img,
+            c * cellW + padX,
+            r * cellH + padY,
+            cellW - padX * 2,
+            cellH - padY * 2,
+            0,
+            0,
+            canvas.width,
+            canvas.height
+          );
+          const blob = await new Promise<Blob>((resolve, reject) => {
+            canvas.toBlob(
+              (b) => (b ? resolve(b) : reject(new Error("Blob conversion failed"))),
+              "image/webp",
+              0.86
+            );
+          });
+          const idx = r * cols + c;
+          const url = await uploadSingleBlobToStorage(blob, `spin360-${productId}-${idx}.webp`);
+          uploadedUrls.push(url);
+        }
+      }
+
+      await saveSpinFrames(productId, uploadedUrls, "تم قصّ الشبكة ورفع 8 زوايا 360° بنجاح ✓");
+    } catch {
+      notify("حدث خطأ أثناء قص أو رفع صورة 360°");
+    } finally {
+      setUploading360Id(null);
+    }
+  }
+
+  async function handleUpload360Individual(productId: string, files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setUploading360Id(productId);
+    try {
+      const sorted = Array.from(files);
+      const uploadedUrls: string[] = [];
+      for (let i = 0; i < sorted.length; i++) {
+        const url = await uploadSingleBlobToStorage(sorted[i], sorted[i].name || `angle-${i}.webp`);
+        uploadedUrls.push(url);
+      }
+      await saveSpinFrames(productId, uploadedUrls, `تم رفع ${uploadedUrls.length} صورة 360° بنجاح ✓`);
+    } catch {
+      notify("حدث خطأ أثناء رفع صور 360°");
+    } finally {
+      setUploading360Id(null);
+    }
+  }
+
+  function getOrderMonthKey(iso: string): string {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "unknown";
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    return `${y}-${m}`;
+  }
+
+  function formatMonthLabel(monthKey: string): string {
+    if (monthKey === "unknown") return "غير محدد";
+    const [y, m] = monthKey.split("-");
+    const d = new Date(Number(y), Number(m) - 1, 1);
+    return d.toLocaleDateString("ar-DZ", { month: "long", year: "numeric" });
+  }
+
+  async function toggleExcludeMonth(monthKey: string) {
+    const cur = finance.excluded_months || [];
+    const nextMonths = cur.includes(monthKey)
+      ? cur.filter((x) => x !== monthKey)
+      : [...cur, monthKey];
+    const nextFin: FinanceConfig = { ...finance, excluded_months: nextMonths };
+    setFinance(nextFin);
+    await saveFinance(nextFin);
+  }
+
+  async function toggleExcludeOrder(orderId: string) {
+    const cur = finance.excluded_orders || [];
+    const nextOrders = cur.includes(orderId)
+      ? cur.filter((x) => x !== orderId)
+      : [...cur, orderId];
+    const nextFin: FinanceConfig = { ...finance, excluded_orders: nextOrders };
+    setFinance(nextFin);
+    await saveFinance(nextFin);
+  }
+
+  async function addImagesToProduct(p: Product, files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setUploadingProdImgId(p.id);
+    try {
+      const addedUrls: string[] = [];
+      for (const file of Array.from(files)) {
+        const url = await uploadSingleBlobToStorage(file, file.name || `prod-${Date.now()}.jpg`);
+        addedUrls.push(url);
+      }
+      const nextImages = [...(p.images || []), ...addedUrls];
+      const res = await fetch("/api/products", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: p.id, images: nextImages })
+      });
+      if (res.ok) {
+        const updated: Product = await res.json();
+        setProducts((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+        notify(`تمت إضافة ${addedUrls.length} صورة للمنتج بنجاح ✓`);
+      } else {
+        notify("تعذر حفظ الصور الجديدة");
+      }
+    } catch {
+      notify("حدث خطأ أثناء رفع الصور");
+    } finally {
+      setUploadingProdImgId(null);
+    }
+  }
+
+  async function removeProductImage(p: Product, idx: number) {
+    const nextImages = (p.images || []).filter((_, i) => i !== idx);
+    setUploadingProdImgId(p.id);
+    try {
+      const res = await fetch("/api/products", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: p.id, images: nextImages })
+      });
+      if (res.ok) {
+        const updated: Product = await res.json();
+        setProducts((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+        notify("تم حذف الصورة ✓");
+      }
+    } finally {
+      setUploadingProdImgId(null);
+    }
+  }
+
+  async function setProductCoverImage(p: Product, idx: number) {
+    if (idx === 0 || !p.images?.[idx]) return;
+    const chosen = p.images[idx];
+    const nextImages = [chosen, ...p.images.filter((_, i) => i !== idx)];
+    setUploadingProdImgId(p.id);
+    try {
+      const res = await fetch("/api/products", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: p.id, images: nextImages })
+      });
+      if (res.ok) {
+        const updated: Product = await res.json();
+        setProducts((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+        notify("تم تعيينها كصورة عرض رئيسية ★");
+      }
+    } finally {
+      setUploadingProdImgId(null);
+    }
+  }
+
   async function deleteProduct(id: string) {
     if (!confirm("هل تريد حذف هذا المنتج نهائياً؟")) return;
     await fetch(`/api/products?id=${id}`, { method: "DELETE" });
@@ -736,7 +962,19 @@ export default function AdminPage() {
     );
   }
 
-  const activeOrders = orders.filter((o) => o.status !== "cancelled");
+  const excludedMonthsSet = new Set(finance.excluded_months || []);
+  const excludedOrdersSet = new Set(finance.excluded_orders || []);
+  const nonCancelledOrders = orders.filter((o) => o.status !== "cancelled");
+  const activeOrders = nonCancelledOrders.filter(
+    (o) => !excludedMonthsSet.has(getOrderMonthKey(o.created_at)) && !excludedOrdersSet.has(o.id)
+  );
+  const monthlyGroupsMap: Record<string, Order[]> = {};
+  for (const o of nonCancelledOrders) {
+    const mk = getOrderMonthKey(o.created_at);
+    if (!monthlyGroupsMap[mk]) monthlyGroupsMap[mk] = [];
+    monthlyGroupsMap[mk].push(o);
+  }
+  const monthlyKeys = Object.keys(monthlyGroupsMap).sort((a, b) => b.localeCompare(a));
   const totalSales = activeOrders.reduce((acc, o) => acc + (Number(o.total_price) || 0), 0);
   const totalShippingCollected = activeOrders.reduce((acc, o) => acc + (Number(o.shipping_fee) || 0), 0);
 
@@ -817,7 +1055,8 @@ export default function AdminPage() {
             { id: "analytics", label: "الأرباح والتحليلات" },
             { id: "vip", label: `عملاء VIP (${vipList.length})` },
             { id: "storefront", label: "الأقسام" },
-            { id: "settings", label: "التوصيل والدفع والعملات" }
+            { id: "settings", label: "التوصيل والدفع والعملات" },
+            { id: "spin360", label: "360°" }
           ].map((t) => (
             <button
               key={t.id}
@@ -1188,6 +1427,71 @@ export default function AdminPage() {
                             حذف
                           </button>
                         </div>
+                      </div>
+                    </div>
+
+                    {/* Inline Product Gallery Manager (Add / Delete / Set Cover Image) */}
+                    <div className="bg-[#1A1A20] border border-white/10 rounded-xl p-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-[#F4EFE6]/80">
+                          صور المنتج ({p.images?.length || 0})
+                        </span>
+                        <label
+                          className={`px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                            uploadingProdImgId === p.id
+                              ? "bg-[#C9A96E]/20 text-[#C9A96E] pointer-events-none"
+                              : "bg-[#C9A96E] text-[#0B0B0D] hover:bg-[#d8ba82]"
+                          }`}
+                        >
+                          {uploadingProdImgId === p.id ? "جاري الرفع..." : "+ إضافة صور"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            disabled={uploadingProdImgId === p.id}
+                            onChange={(e) => {
+                              addImagesToProduct(p, e.target.files);
+                              e.target.value = "";
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                      <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                        {(p.images || []).map((imgSrc, imgI) => (
+                          <div
+                            key={`${p.id}-img-${imgI}`}
+                            className={`relative w-14 h-16 rounded-lg overflow-hidden shrink-0 border ${
+                              imgI === 0 ? "border-[#C9A96E]" : "border-white/15"
+                            }`}
+                          >
+                            <img src={imgSrc} alt="" className="w-full h-full object-cover" />
+                            <button
+                              type="button"
+                              disabled={uploadingProdImgId === p.id}
+                              onClick={() => removeProductImage(p, imgI)}
+                              title="حذف الصورة"
+                              className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 text-white text-[9px] flex items-center justify-center hover:bg-red-600"
+                            >
+                              ✕
+                            </button>
+                            {imgI === 0 ? (
+                              <span className="absolute bottom-0 inset-x-0 bg-[#C9A96E]/90 text-[#0B0B0D] text-[8px] font-extrabold text-center leading-tight py-0.5">
+                                غلاف
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={uploadingProdImgId === p.id}
+                                onClick={() => setProductCoverImage(p, imgI)}
+                                title="تعيين كغلاف"
+                                className="absolute bottom-0 inset-x-0 bg-black/75 text-[#C9A96E] text-[8px] font-bold text-center leading-tight py-0.5 hover:bg-[#C9A96E] hover:text-[#0B0B0D]"
+                              >
+                                ★ غلاف
+                              </button>
+                            )}
+                          </div>
+                        ))}
                       </div>
                     </div>
 
@@ -1663,8 +1967,9 @@ export default function AdminPage() {
           </section>
         )}
 
-        {/* TAB 4: PROFIT CALCULATOR & BEST SELLING */}
+        {/* TAB 4: PROFIT CALCULATOR, BEST SELLING & MONTHLY BREAKDOWN */}
         {tab === "analytics" && (
+          <div className="space-y-5">
           <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="bg-[#121216] border border-[#C9A96E]/25 rounded-3xl p-5 sm:p-6 space-y-4">
               <h2 className="text-sm font-bold text-[#C9A96E]">حاسبة الأرباح الصافية</h2>
@@ -1749,6 +2054,114 @@ export default function AdminPage() {
               )}
             </div>
           </section>
+
+          {/* Monthly Sales Breakdown with Month & Per-Order Exclude Checkboxes */}
+          <section className="bg-[#121216] border border-[#C9A96E]/20 rounded-3xl p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm sm:text-base font-bold text-[#C9A96E]">
+                  مبيعات كل شهر (إخفاء شهر أو قطعة من الحسبة)
+                </h2>
+                <p className="text-[11px] text-white/50 mt-0.5">
+                  أزل علامة الصح من زاوية أي شهر أو من جانب أي طلب لإخفائه مؤقتاً من إجمالي المبيعات وصافي الربح.
+                </p>
+              </div>
+              <span className="text-[11px] text-white/55">
+                {monthlyKeys.length} شهر
+              </span>
+            </div>
+
+            {monthlyKeys.length === 0 ? (
+              <p className="text-xs text-white/45 text-center py-6">لا توجد مبيعات مسجلة بعد</p>
+            ) : (
+              <div className="space-y-4">
+                {monthlyKeys.map((mk) => {
+                  const mOrders = monthlyGroupsMap[mk] || [];
+                  const isMonthExcluded = excludedMonthsSet.has(mk);
+                  const monthActiveTotal = mOrders
+                    .filter((o) => !excludedOrdersSet.has(o.id))
+                    .reduce((acc, o) => acc + (Number(o.total_price) || 0), 0);
+
+                  return (
+                    <div
+                      key={mk}
+                      className={`rounded-2xl border p-4 space-y-3 transition ${
+                        isMonthExcluded
+                          ? "bg-[#141418]/60 border-white/10 opacity-60"
+                          : "bg-[#1A1A20]/80 border-[#C9A96E]/25"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-3 pb-2 border-b border-white/10">
+                        <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={!isMonthExcluded}
+                            onChange={() => toggleExcludeMonth(mk)}
+                            className="w-4 h-4 accent-[#C9A96E] rounded cursor-pointer"
+                          />
+                          <span className="text-sm font-bold text-[#F4EFE6]">
+                            {formatMonthLabel(mk)}
+                          </span>
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white/70">
+                            {mOrders.length} طلب
+                          </span>
+                          {isMonthExcluded && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 font-bold">
+                              مخفي من الحسبة
+                            </span>
+                          )}
+                        </label>
+                        <span className="text-sm font-bold text-[#C9A96E] whitespace-nowrap font-[family-name:var(--font-sans-lux)]">
+                          {monthActiveTotal.toLocaleString()} دج
+                        </span>
+                      </div>
+
+                      <div className="space-y-2">
+                        {mOrders.map((o) => {
+                          const isOrderExcluded = excludedOrdersSet.has(o.id);
+                          const effectiveExcluded = isMonthExcluded || isOrderExcluded;
+                          return (
+                            <div
+                              key={o.id}
+                              className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs transition ${
+                                effectiveExcluded
+                                  ? "bg-[#121216]/60 text-white/45 line-through"
+                                  : "bg-[#121216] text-[#F4EFE6]"
+                              }`}
+                            >
+                              <label className="flex items-center gap-2.5 min-w-0 cursor-pointer select-none flex-1">
+                                <input
+                                  type="checkbox"
+                                  checked={!isOrderExcluded}
+                                  disabled={isMonthExcluded}
+                                  onChange={() => toggleExcludeOrder(o.id)}
+                                  className="w-4 h-4 accent-[#C9A96E] rounded shrink-0 cursor-pointer disabled:opacity-40"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p dir="auto" className="font-bold truncate">
+                                    {o.product_name}
+                                    {o.quantity > 1 ? ` × ${o.quantity}` : ""}
+                                  </p>
+                                  <p className="text-[10px] text-white/45 no-underline">
+                                    #{o.order_code} • {o.customer_name} •{" "}
+                                    {new Date(o.created_at).toLocaleDateString("ar-DZ")}
+                                  </p>
+                                </div>
+                              </label>
+                              <span className="text-xs font-bold text-[#C9A96E] whitespace-nowrap font-[family-name:var(--font-sans-lux)]">
+                                {Number(o.total_price).toLocaleString()} دج
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+          </div>
         )}
 
         {/* TAB 5: VIP SUBSCRIBERS */}
@@ -2019,6 +2432,122 @@ export default function AdminPage() {
                 {savingCfg ? "جاري الحفظ..." : "حفظ أسعار الـ 58 ولاية"}
               </button>
             </div>
+          </section>
+        )}
+
+        {/* TAB 8: DEDICATED 360° MANAGER (GHOST MANNEQUIN — 4×2 AUTO-SLICE OR INDIVIDUAL FRAMES) */}
+        {tab === "spin360" && (
+          <section className="space-y-4">
+            <div className="bg-[#121216] border border-[#C9A96E]/25 rounded-3xl p-5 sm:p-6">
+              <h2 className="text-sm sm:text-base font-bold text-[#C9A96E]">
+                إدارة عارض 360° (اللبس بدون مجسم)
+              </h2>
+              <p className="text-xs text-white/55 mt-1 leading-relaxed">
+                ارفع صورة شبكة 4×2 كاملة (مثل 8 زوايا في صورة واحدة) وسيتم قصّها تلقائياً بدون فواصل ورفعها فوراً، أو ارفع الصور المنفردة بالترتيب. أي منتج بدون صور 360° سيبقى يظهر للزبون بحالة Coming Soon.
+              </p>
+            </div>
+
+            {products.length === 0 ? (
+              <p className="text-xs text-white/45 text-center py-10">لا توجد منتجات بعد</p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {products.map((p) => {
+                  const frames = spin360Map[p.id] || [];
+                  const hasSpin = frames.length >= 2;
+                  const busy = uploading360Id === p.id;
+                  return (
+                    <div
+                      key={p.id}
+                      className="bg-[#121216] border border-white/10 rounded-2xl p-4 space-y-3 flex flex-col justify-between"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-16 h-20 rounded-xl overflow-hidden bg-[#1A1A20] shrink-0 border border-white/10">
+                            {p.images?.[0] ? (
+                              <img src={p.images[0]} alt={p.name} className="w-full h-full object-cover" />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-[10px] text-white/30">
+                                —
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <h3 dir="auto" className="text-sm font-bold text-[#F4EFE6] truncate">
+                              {p.name}
+                            </h3>
+                            <span
+                              className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                                hasSpin
+                                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                                  : "bg-white/5 text-white/50 border-white/10"
+                              }`}
+                            >
+                              {hasSpin ? `جاهز 360° (${frames.length} زاوية)` : "Coming Soon"}
+                            </span>
+                          </div>
+                        </div>
+
+                        {hasSpin && (
+                          <div className="w-full h-44 rounded-xl overflow-hidden border border-[#C9A96E]/30">
+                            <Spin360Viewer frames={frames} name={p.name} compact />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="space-y-2 pt-1">
+                        <label
+                          className={`block w-full text-center py-2.5 px-3 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                            busy
+                              ? "bg-[#C9A96E]/20 border-[#C9A96E]/40 text-[#C9A96E] pointer-events-none"
+                              : "bg-[#C9A96E] text-[#0B0B0D] border-[#C9A96E] hover:bg-[#d8ba82]"
+                          }`}
+                        >
+                          {busy ? "جاري القص والرفع..." : "رفع شبكة 4×2 (قص تلقائي)"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={busy}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) handleUpload360Grid(p.id, f);
+                              e.target.value = "";
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+
+                        <div className="flex items-center gap-2">
+                          <label className="flex-1 text-center py-2 px-2 rounded-xl bg-[#1A1A20] border border-white/10 hover:border-[#C9A96E]/40 text-[11px] font-medium text-[#F4EFE6]/85 cursor-pointer transition">
+                            رفع صور منفردة
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              disabled={busy}
+                              onChange={(e) => {
+                                handleUpload360Individual(p.id, e.target.files);
+                                e.target.value = "";
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+                          {hasSpin && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => saveSpinFrames(p.id, [], "تم حذف صور 360° (العودة إلى Coming Soon)")}
+                              className="px-3 py-2 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-[11px] font-bold"
+                            >
+                              حذف
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
         )}
       </main>

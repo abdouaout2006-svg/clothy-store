@@ -8,12 +8,16 @@ export interface FinanceConfig {
   ads_spend: number;
   extra_expenses: number;
   product_costs: Record<string, number>;
+  excluded_months?: string[];
+  excluded_orders?: string[];
 }
 
 const DEFAULT_FINANCE: FinanceConfig = {
   ads_spend: 0,
   extra_expenses: 0,
-  product_costs: {}
+  product_costs: {},
+  excluded_months: [],
+  excluded_orders: []
 };
 
 function mergeFinance(parsed: Partial<FinanceConfig> | null | undefined): FinanceConfig {
@@ -23,10 +27,18 @@ function mergeFinance(parsed: Partial<FinanceConfig> | null | undefined): Financ
       if (typeof v === "number" && v >= 0) costs[k] = v;
     }
   }
+  const excludedMonths = Array.isArray(parsed?.excluded_months)
+    ? Array.from(new Set(parsed.excluded_months.filter((m): m is string => typeof m === "string" && m.trim().length > 0)))
+    : [];
+  const excludedOrders = Array.isArray(parsed?.excluded_orders)
+    ? Array.from(new Set(parsed.excluded_orders.filter((id): id is string => typeof id === "string" && id.trim().length > 0)))
+    : [];
   return {
     ads_spend: typeof parsed?.ads_spend === "number" && parsed.ads_spend >= 0 ? parsed.ads_spend : 0,
     extra_expenses: typeof parsed?.extra_expenses === "number" && parsed.extra_expenses >= 0 ? parsed.extra_expenses : 0,
-    product_costs: costs
+    product_costs: costs,
+    excluded_months: excludedMonths,
+    excluded_orders: excludedOrders
   };
 }
 
