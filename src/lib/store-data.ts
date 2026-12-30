@@ -216,3 +216,96 @@ export async function writeSpin360(map: Spin360Map): Promise<void> {
     });
   if (error) throw new Error(error.message);
 }
+
+export interface LookbookPin {
+  productId: string;
+  category: string;
+  x: number;
+  y: number;
+}
+
+export interface LookbookItem {
+  id: string;
+  title: string;
+  subtitle?: string;
+  imageUrl: string;
+  visible: boolean;
+  items: LookbookPin[];
+}
+
+const LOOKBOOK_FILE = "lookbook.json";
+
+export function createDefaultLookbook(): LookbookItem[] {
+  return Array.from({ length: 10 }, (_, idx) => {
+    const num = String(idx + 1).padStart(2, "0");
+    return {
+      id: `look-${num}`,
+      title: `${num} Look`,
+      subtitle: "",
+      imageUrl: "",
+      visible: false,
+      items: []
+    };
+  });
+}
+
+export function normalizeLookbook(raw: unknown): LookbookItem[] {
+  if (!Array.isArray(raw)) return createDefaultLookbook();
+  const seen = new Set<string>();
+  const out: LookbookItem[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Partial<LookbookItem>;
+    const fallbackNum = String(i + 1).padStart(2, "0");
+    let id = typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : `look-${fallbackNum}`;
+    if (seen.has(id)) id = `${id}-${i + 1}`;
+    seen.add(id);
+
+    const pins: LookbookPin[] = Array.isArray(obj.items)
+      ? obj.items
+          .filter((p): p is Partial<LookbookPin> => Boolean(p && typeof p === "object" && typeof (p as LookbookPin).productId === "string"))
+          .map((p) => ({
+            productId: String(p.productId).trim(),
+            category: typeof p.category === "string" ? p.category.trim() : "",
+            x: Math.min(95, Math.max(5, Math.round(Number(p.x) || 50))),
+            y: Math.min(95, Math.max(5, Math.round(Number(p.y) || 50)))
+          }))
+          .filter((p) => p.productId.length > 0)
+      : [];
+
+    out.push({
+      id,
+      title: typeof obj.title === "string" && obj.title.trim() ? obj.title.trim() : `${fallbackNum} Look`,
+      subtitle: typeof obj.subtitle === "string" ? obj.subtitle.trim() : "",
+      imageUrl: typeof obj.imageUrl === "string" ? obj.imageUrl.trim() : "",
+      visible: obj.visible === true,
+      items: pins
+    });
+  }
+  return out.length > 0 ? out : createDefaultLookbook();
+}
+
+export async function readLookbook(): Promise<LookbookItem[]> {
+  try {
+    const { data, error } = await supabaseAdmin.storage
+      .from("product-images")
+      .download(LOOKBOOK_FILE);
+    if (error || !data) return createDefaultLookbook();
+    const parsed = JSON.parse(await data.text());
+    return normalizeLookbook(parsed?.looks ?? parsed);
+  } catch {
+    return createDefaultLookbook();
+  }
+}
+
+export async function writeLookbook(looks: LookbookItem[]): Promise<void> {
+  const clean = normalizeLookbook(looks);
+  const { error } = await supabaseAdmin.storage
+    .from("product-images")
+    .upload(LOOKBOOK_FILE, JSON.stringify({ looks: clean }), {
+      contentType: "application/json",
+      upsert: true
+    });
+  if (error) throw new Error(error.message);
+}

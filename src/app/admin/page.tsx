@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { WILAYAS } from "@/lib/wilayas";
 import { CURRENCIES, CurrencyCode } from "@/lib/i18n";
 import Spin360Viewer, { isSpin360VideoUrl } from "@/components/Spin360Viewer";
+import LookbookAdminPanel from "@/components/LookbookAdminPanel";
+import type { LookbookItem } from "@/components/LookbookCarousel";
 
 interface Product {
   id: string;
@@ -133,7 +135,7 @@ function parseOrderMeta(raw?: string): ParsedOrderMeta | null {
   }
 }
 
-type Tab = "orders" | "products" | "promos" | "analytics" | "vip" | "storefront" | "settings" | "spin360";
+type Tab = "orders" | "products" | "promos" | "analytics" | "vip" | "storefront" | "settings" | "spin360" | "lookbook";
 
 export default function AdminPage() {
   const [authed, setAuthed] = useState(false);
@@ -168,6 +170,8 @@ export default function AdminPage() {
   const [savingLimitedId, setSavingLimitedId] = useState<string | null>(null);
   const [spin360Map, setSpin360Map] = useState<Record<string, string[]>>({});
   const [uploading360Id, setUploading360Id] = useState<string | null>(null);
+  const [lookbook, setLookbook] = useState<LookbookItem[]>([]);
+  const [savingLookbook, setSavingLookbook] = useState(false);
   const [uploadingProdImgId, setUploadingProdImgId] = useState<string | null>(null);
 
   const [cfg, setCfg] = useState<SiteConfig>(DEFAULT_CFG);
@@ -199,7 +203,7 @@ export default function AdminPage() {
   }
 
   async function loadAll() {
-    const [oRes, pRes, cRes, fRes, vRes, sRes, prRes, limRes, spRes] = await Promise.all([
+    const [oRes, pRes, cRes, fRes, vRes, sRes, prRes, limRes, spRes, lbRes] = await Promise.all([
       fetch("/api/orders"),
       fetch("/api/products"),
       fetch("/api/config"),
@@ -208,7 +212,8 @@ export default function AdminPage() {
       fetch("/api/stock"),
       fetch("/api/promos"),
       fetch("/api/limited"),
-      fetch("/api/spin360")
+      fetch("/api/spin360"),
+      fetch("/api/lookbook")
     ]);
     if (oRes.status === 401) {
       setAuthed(false);
@@ -269,6 +274,10 @@ export default function AdminPage() {
     if (spRes.ok) {
       const sp = await spRes.json();
       if (sp && typeof sp === "object") setSpin360Map(sp);
+    }
+    if (lbRes.ok) {
+      const lb = await lbRes.json();
+      if (Array.isArray(lb?.looks)) setLookbook(lb.looks);
     }
   }
 
@@ -655,6 +664,28 @@ export default function AdminPage() {
       }
     } finally {
       setSavingProdId(null);
+    }
+  }
+
+  async function saveLookbook(next: LookbookItem[], message?: string) {
+    setSavingLookbook(true);
+    try {
+      const res = await fetch("/api/lookbook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ looks: next })
+      });
+      if (!res.ok) throw new Error("Failed");
+      const data = await res.json();
+      if (Array.isArray(data?.looks)) setLookbook(data.looks);
+      if (message) {
+        setToast(message);
+        setTimeout(() => setToast(""), 2600);
+      }
+    } catch {
+      alert("تعذّر حفظ المانيكانات، حاول مجدداً.");
+    } finally {
+      setSavingLookbook(false);
     }
   }
 
@@ -1078,7 +1109,8 @@ export default function AdminPage() {
             { id: "vip", label: `عملاء VIP (${vipList.length})` },
             { id: "storefront", label: "الأقسام" },
             { id: "settings", label: "التوصيل والدفع والعملات" },
-            { id: "spin360", label: "360°" }
+            { id: "spin360", label: "360°" },
+            { id: "lookbook", label: `المانيكانات (${lookbook.length})` }
           ].map((t) => (
             <button
               key={t.id}
@@ -2628,6 +2660,17 @@ export default function AdminPage() {
               </div>
             )}
           </section>
+        )}
+        {tab === "lookbook" && (
+          <LookbookAdminPanel
+            looks={lookbook}
+            onChangeLooks={setLookbook}
+            onSaveLooks={saveLookbook}
+            saving={savingLookbook}
+            products={products}
+            categories={cfg.categories}
+            uploadBlob={uploadSingleBlobToStorage}
+          />
         )}
       </main>
     </div>

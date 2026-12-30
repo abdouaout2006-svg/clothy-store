@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { WILAYAS } from "@/lib/wilayas";
 import { CURRENCIES, CurrencyCode, LANGUAGES, Lang, TRANSLATIONS } from "@/lib/i18n";
-import SeasonalMannequins from "@/components/SeasonalMannequins";
+import LookbookCarousel, { type LookbookItem } from "@/components/LookbookCarousel";
 import Spin360Viewer, { isSpin360VideoUrl } from "@/components/Spin360Viewer";
 
 interface Product {
@@ -169,6 +169,7 @@ export default function HomePage() {
 
   const [limitedMap, setLimitedMap] = useState<Record<string, { enabled: boolean; count: number }>>({});
   const [spin360Map, setSpin360Map] = useState<Record<string, string[]>>({});
+  const [lookbook, setLookbook] = useState<LookbookItem[]>([]);
   const [notifyTarget, setNotifyTarget] = useState<Product | null>(null);
   const [notifyEmail, setNotifyEmail] = useState("");
   const [notifySaving, setNotifySaving] = useState(false);
@@ -216,8 +217,9 @@ export default function HomePage() {
       fetch("/api/products").then((r) => r.json()).catch(() => []),
       fetch("/api/config").then((r) => r.json()).catch(() => null),
       fetch("/api/limited").then((r) => r.json()).catch(() => ({})),
-      fetch("/api/spin360").then((r) => r.json()).catch(() => ({}))
-    ]).then(([prods, c, lim, sp]) => {
+      fetch("/api/spin360").then((r) => r.json()).catch(() => ({})),
+      fetch("/api/lookbook").then((r) => r.json()).catch(() => ({ looks: [] }))
+    ]).then(([prods, c, lim, sp, lb]) => {
       if (Array.isArray(prods)) {
         setProducts(prods);
         if (typeof window !== "undefined") {
@@ -244,6 +246,9 @@ export default function HomePage() {
       }
       if (sp && typeof sp === "object") {
         setSpin360Map(sp);
+      }
+      if (lb && Array.isArray(lb.looks)) {
+        setLookbook(lb.looks);
       }
       setLoading(false);
     });
@@ -1497,14 +1502,13 @@ export default function HomePage() {
               </a>
             </div>
 
-            {/* 4 Faceless Translucent Glass Mannequins (Winter, Spring, Summer, Autumn) */}
-            <SeasonalMannequins
-              labels={{
-                winter: t.seasonWinter,
-                spring: t.seasonSpring,
-                summer: t.seasonSummer,
-                autumn: t.seasonAutumn
-              }}
+            {/* Interactive Lookbook Carousel (Try the Look) */}
+            <LookbookCarousel
+              looks={lookbook}
+              products={products}
+              formatMoney={formatMoney}
+              onOpenProduct={(p) => openProduct(p as Product)}
+              isRtl={isRtl}
             />
           </div>
         </div>
