@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { WILAYAS } from "@/lib/wilayas";
 import { CURRENCIES, CurrencyCode } from "@/lib/i18n";
-import Spin360Viewer from "@/components/Spin360Viewer";
+import Spin360Viewer, { isSpin360VideoUrl } from "@/components/Spin360Viewer";
 
 interface Product {
   id: string;
@@ -683,6 +683,23 @@ export default function AdminPage() {
     }
   }
 
+  async function handleUpload360Video(productId: string, file: File) {
+    if (file.size > 4.4 * 1024 * 1024) {
+      notify("حجم الفيديو أكبر من 4.4 MB — يفضّل ضغطه أو قصّه لـ 4–6 ثواني");
+      return;
+    }
+    setUploading360Id(productId);
+    try {
+      const ext = (file.name.split(".").pop() || "mp4").toLowerCase();
+      const url = await uploadSingleBlobToStorage(file, `spin360-${productId}.${ext}`);
+      await saveSpinFrames(productId, [url], "تم رفع فيديو 360° بنجاح ✓");
+    } catch {
+      notify("حدث خطأ أثناء رفع فيديو 360°");
+    } finally {
+      setUploading360Id(null);
+    }
+  }
+
   async function handleUpload360Grid(productId: string, file: File) {
     setUploading360Id(productId);
     try {
@@ -1006,6 +1023,11 @@ export default function AdminPage() {
   const topProducts = Object.values(salesMap).sort((a, b) => b.qty - a.qty).slice(0, 5);
   const netProfit = totalSales - totalShippingCollected - totalGoodsCost - (finance.ads_spend || 0) - (finance.extra_expenses || 0);
 
+  const prodThumbById: Record<string, string> = {};
+  for (const pr of products) {
+    if (pr.images?.[0]) prodThumbById[pr.id] = pr.images[0];
+  }
+
   const filteredProds = products.filter((p) =>
     p.name.toLowerCase().includes(searchQ.trim().toLowerCase())
   );
@@ -1158,17 +1180,52 @@ export default function AdminPage() {
                           </span>
                         </div>
 
-                        <div className="text-xs text-[#F4EFE6]/80 bg-[#1A1A20] rounded-xl px-3 py-2 space-y-1">
+                        <div className="text-xs text-[#F4EFE6]/85 bg-[#1A1A20] rounded-xl p-2.5 space-y-2">
                           {meta?.items && meta.items.length > 0 ? (
-                            meta.items.map((it, i) => (
-                              <p key={i}>
-                                • {it.name} — مقاس <span className="text-[#C9A96E] font-bold">{it.size}</span> × {it.qty}
-                              </p>
-                            ))
+                            meta.items.map((it, i) => {
+                              const thumb = prodThumbById[it.id] || "";
+                              return (
+                                <div key={i} className="flex items-center gap-2.5">
+                                  {thumb ? (
+                                    <img
+                                      src={thumb}
+                                      alt={it.name}
+                                      className="w-11 h-14 rounded-lg object-cover shrink-0 border border-white/10 bg-[#121216]"
+                                    />
+                                  ) : (
+                                    <div className="w-11 h-14 rounded-lg shrink-0 border border-white/10 bg-[#121216] flex items-center justify-center text-[10px] text-white/30">
+                                      —
+                                    </div>
+                                  )}
+                                  <div className="min-w-0 flex-1">
+                                    <p dir="auto" className="font-bold truncate text-[#F4EFE6]">
+                                      {it.name}
+                                    </p>
+                                    <p className="text-[11px] text-white/60">
+                                      مقاس <span className="text-[#C9A96E] font-bold">{it.size}</span> × {it.qty}
+                                    </p>
+                                  </div>
+                                </div>
+                              );
+                            })
                           ) : (
-                            <p>
-                              {o.product_name} • مقاس <span className="text-[#C9A96E] font-bold">{o.size}</span> • كمية {o.quantity}
-                            </p>
+                            <div className="flex items-center gap-2.5">
+                              {o.product_id && prodThumbById[o.product_id] ? (
+                                <img
+                                  src={prodThumbById[o.product_id]}
+                                  alt={o.product_name}
+                                  className="w-11 h-14 rounded-lg object-cover shrink-0 border border-white/10 bg-[#121216]"
+                                />
+                              ) : null}
+                              <div className="min-w-0 flex-1">
+                                <p dir="auto" className="font-bold truncate text-[#F4EFE6]">
+                                  {o.product_name}
+                                </p>
+                                <p className="text-[11px] text-white/60">
+                                  مقاس <span className="text-[#C9A96E] font-bold">{o.size}</span> • كمية {o.quantity}
+                                </p>
+                              </div>
+                            </div>
                           )}
                         </div>
 
@@ -2453,7 +2510,8 @@ export default function AdminPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {products.map((p) => {
                   const frames = spin360Map[p.id] || [];
-                  const hasSpin = frames.length >= 2;
+                  const isVid = frames.length >= 1 && isSpin360VideoUrl(frames[0]);
+                  const hasSpin = isVid || frames.length >= 2;
                   const busy = uploading360Id === p.id;
                   return (
                     <div
@@ -2482,7 +2540,7 @@ export default function AdminPage() {
                                   : "bg-white/5 text-white/50 border-white/10"
                               }`}
                             >
-                              {hasSpin ? `جاهز 360° (${frames.length} زاوية)` : "Coming Soon"}
+                              {isVid ? "فيديو 360° جاهز (MP4)" : hasSpin ? `جاهز 360° (${frames.length} زاوية)` : "Coming Soon"}
                             </span>
                           </div>
                         </div>
@@ -2500,6 +2558,27 @@ export default function AdminPage() {
                             busy
                               ? "bg-[#C9A96E]/20 border-[#C9A96E]/40 text-[#C9A96E] pointer-events-none"
                               : "bg-[#C9A96E] text-[#0B0B0D] border-[#C9A96E] hover:bg-[#d8ba82]"
+                          }`}
+                        >
+                          {busy ? "جاري الرفع..." : "🎬 رفع فيديو 360° (MP4)"}
+                          <input
+                            type="file"
+                            accept="video/mp4,video/webm,video/quicktime"
+                            disabled={busy}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) handleUpload360Video(p.id, f);
+                              e.target.value = "";
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+
+                        <label
+                          className={`block w-full text-center py-2 px-3 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                            busy
+                              ? "bg-[#1A1A20] border-white/10 text-white/40 pointer-events-none"
+                              : "bg-[#1A1A20] text-[#C9A96E] border-[#C9A96E]/35 hover:bg-[#C9A96E]/10"
                           }`}
                         >
                           {busy ? "جاري القص والرفع..." : "رفع شبكة 4×2 (قص تلقائي)"}

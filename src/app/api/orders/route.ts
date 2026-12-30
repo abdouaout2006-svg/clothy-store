@@ -53,15 +53,16 @@ export async function POST(req: NextRequest) {
     const productIds = Array.from(
       new Set(items.map((it) => it.productId).filter((pid): pid is string => typeof pid === "string" && pid.length > 0))
     );
-    const verifiedPriceMap: Record<string, { price: number; name: string }> = {};
+    const verifiedPriceMap: Record<string, { price: number; name: string; image: string }> = {};
     if (productIds.length > 0) {
       const { data: dbProds } = await supabaseAdmin
         .from("products")
-        .select("id, price, name")
+        .select("id, price, name, images")
         .in("id", productIds);
       if (Array.isArray(dbProds)) {
         for (const dp of dbProds) {
-          verifiedPriceMap[dp.id] = { price: Number(dp.price) || 0, name: dp.name };
+          const img0 = Array.isArray(dp.images) && dp.images[0] ? String(dp.images[0]) : "";
+          verifiedPriceMap[dp.id] = { price: Number(dp.price) || 0, name: dp.name, image: img0 };
         }
       }
     }
@@ -179,32 +180,64 @@ export async function POST(req: NextRequest) {
     if (process.env.RESEND_API_KEY && process.env.ADMIN_EMAIL) {
       try {
         const resend = new Resend(process.env.RESEND_API_KEY);
-      const itemsHtml = items
-        .map(
-          (it) =>
-            `<li>${it.productName} — مقاس <strong>${it.size}</strong> × ${it.quantity} (${(
-              it.price * it.quantity
-            ).toLocaleString()} دج)</li>`
-        )
+      const itemsHtml = sanitizedItems
+        .map((it) => {
+          const thumb = it.productId ? verifiedPriceMap[it.productId]?.image || "" : "";
+          const imgCell = thumb
+            ? `<img src="${thumb}" alt="${it.productName}" width="64" height="80" style="width:64px;height:80px;object-fit:cover;border-radius:10px;border:1px solid #2b2b32;display:block;" />`
+            : `<div style="width:64px;height:80px;border-radius:10px;background:#1e1e24;"></div>`;
+          return `
+            <div style="display:flex;align-items:center;gap:12px;padding:10px;margin-bottom:8px;background:#16161b;border:1px solid #2b2b32;border-radius:12px;">
+              ${imgCell}
+              <div style="font-size:13px;color:#F4EFE6;line-height:1.6;">
+                <div style="font-weight:bold;">${it.productName}</div>
+                <div style="color:#C9A96E;">مقاس: <strong>${it.size}</strong> × ${it.quantity}</div>
+                <div style="color:#b8b3aa;">${(it.price * it.quantity).toLocaleString()} دج</div>
+              </div>
+            </div>
+          `;
+        })
         .join("");
+
+      const epayBadgeHtml =
+        paymentMethod === "epay"
+          ? `<div style="margin:12px 0;padding:12px 14px;border-radius:12px;background:#064e3b;border:1px solid #10b981;color:#d1fae5;font-weight:bold;font-size:14px;">
+              ✓ تم الدفع إلكترونياً (BaridiMob / Edahabia)${epayDiscountPct > 0 ? ` — خصم -${epayDiscountPct}%` : ""}
+            </div>`
+          : `<p style="margin:8px 0;"><strong>طريقة الدفع:</strong> الدفع عند الاستلام (COD)</p>`;
+
+      const receiptHtml = receiptUrl
+        ? `<div id="inline-receipt-box" style="margin:14px 0;padding:14px;border-radius:12px;background:#16161b;border:1px solid #10b981;">
+            <p style="margin:0 0 8px;color:#6ee7b7;font-weight:bold;font-size:13px;">🧾 صورة وصل الدفع الإلكتروني:</p>
+            <img src="${receiptUrl}" alt="وصل الدفع" style="max-width:100%;max-height:520px;border-radius:10px;border:1px solid #2b2b32;display:block;margin:auto;" />
+            <p style="margin:8px 0 0;text-align:center;font-size:12px;"><a href="${receiptUrl}" style="color:#C9A96E;text-decoration:underline;">فتح الصورة بالحجم الكامل ↗</a></p>
+          </div>`
+        : "";
+
       await resend.emails.send({
         from: process.env.EMAIL_FROM || "CLOTHY STORE <onboarding@resend.dev>",
         to: process.env.ADMIN_EMAIL,
-        subject: `طلب جديد #${orderCode} — ${body.customerName} (${finalTotal.toLocaleString()} دج)`,
+        subject: `${paymentMethod === "epay" ? "[دفع إلكتروني ✓] " : ""}طلب جديد #${orderCode} — ${body.customerName} (${finalTotal.toLocaleString()} دج)`,
         html: `
-          <div dir="rtl" style="font-family: Arial, sans-serif; padding: 16px;">
-            <h2>طلب جديد في CLOTHY STORE (#${orderCode})</h2>
-            <p><strong>العميل:</strong> ${body.customerName}</p>
-            <p><strong>الهاتف:</strong> ${body.phone}</p>
-            <p><strong>الولاية والبلدية:</strong> ${body.wilaya} — ${body.commune}</p>
-            <p><strong>نوع التوصيل:</strong> ${body.deliveryType === "home" ? "للمنزل" : "للمكتب (Stop Desk)"} (${shippingFee === 0 ? "مجاني" : `${shippingFee} دج`})</p>
-            <p><strong>طريقة الدفع:</strong> ${paymentMethod === "epay" ? `دفع إلكتروني (-${epayDiscountPct}%)` : "الدفع عند الاستلام"}</p>
-            ${appliedPromoCode ? `<p><strong>كود الخصم:</strong> ${appliedPromoCode} (-${promoDiscPct}% / -${promoDiscAmt.toLocaleString()} دج)</p>` : ""}
-            ${note ? `<p><strong>ملاحظة العميل:</strong> ${note}</p>` : ""}
-            ${receiptUrl ? `<p><strong>وصل الدفع:</strong> <a href="${receiptUrl}">عرض الصورة</a></p>` : ""}
-            <hr />
-            <ul>${itemsHtml}</ul>
-            <p><strong>الإجمالي النهائي:</strong> ${finalTotal.toLocaleString()} دج</p>
+          <div dir="rtl" style="font-family: Arial, sans-serif; background:#0B0B0D; color:#F4EFE6; padding:22px; border-radius:16px; max-width:560px; margin:auto;">
+            <div style="text-align:center; margin-bottom:14px;">
+              <span style="letter-spacing:0.25em; color:#C9A96E; font-weight:bold; font-size:16px;">CLOTHY STORE</span>
+            </div>
+            <h2 style="margin:0 0 12px; color:#F4EFE6; font-size:18px;">طلب جديد (#${orderCode})</h2>
+            ${epayBadgeHtml}
+            ${receiptHtml}
+            <div style="background:#16161b; padding:12px 14px; border-radius:12px; font-size:13px; line-height:1.75; margin-bottom:14px;">
+              <p style="margin:0;"><strong>العميل:</strong> ${body.customerName}</p>
+              <p style="margin:0;"><strong>الهاتف:</strong> ${body.phone}</p>
+              <p style="margin:0;"><strong>الولاية والبلدية:</strong> ${body.wilaya} — ${body.commune}</p>
+              <p style="margin:0;"><strong>نوع التوصيل:</strong> ${body.deliveryType === "home" ? "للمنزل" : "للمكتب (Stop Desk)"} (${shippingFee === 0 ? "مجاني" : `${shippingFee} دج`})</p>
+              ${appliedPromoCode ? `<p style="margin:0;"><strong>كود الخصم:</strong> ${appliedPromoCode} (-${promoDiscPct}% / -${promoDiscAmt.toLocaleString()} دج)</p>` : ""}
+              ${note ? `<p style="margin:4px 0 0; color:#fde68a;"><strong>ملاحظة العميل:</strong> ${note}</p>` : ""}
+            </div>
+            <div style="margin-bottom:12px;">${itemsHtml}</div>
+            <div style="padding:12px 14px; border-radius:12px; background:#1d1a14; border:1px solid #C9A96E; text-align:center; font-size:16px; font-weight:bold; color:#C9A96E;">
+              الإجمالي النهائي: ${finalTotal.toLocaleString()} دج
+            </div>
           </div>
         `
         });

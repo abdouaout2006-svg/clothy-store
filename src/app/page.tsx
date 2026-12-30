@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { WILAYAS } from "@/lib/wilayas";
 import { CURRENCIES, CurrencyCode, LANGUAGES, Lang, TRANSLATIONS } from "@/lib/i18n";
 import SeasonalMannequins from "@/components/SeasonalMannequins";
-import Spin360Viewer from "@/components/Spin360Viewer";
+import Spin360Viewer, { isSpin360VideoUrl } from "@/components/Spin360Viewer";
 
 interface Product {
   id: string;
@@ -173,6 +173,10 @@ export default function HomePage() {
   const [notifyEmail, setNotifyEmail] = useState("");
   const [notifySaving, setNotifySaving] = useState(false);
   const [notifyDoneIds, setNotifyDoneIds] = useState<Record<string, boolean>>({});
+  const [wishlistIds, setWishlistIds] = useState<string[]>([]);
+  const [wishlistOpen, setWishlistOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [generatingStory, setGeneratingStory] = useState(false);
 
   useEffect(() => {
     const savedLang = typeof window !== "undefined" ? localStorage.getItem("clothy_lang") : null;
@@ -184,6 +188,13 @@ export default function HomePage() {
       try {
         const parsed = JSON.parse(savedCart);
         if (Array.isArray(parsed)) setCart(parsed);
+      } catch {}
+    }
+    const savedWish = typeof window !== "undefined" ? localStorage.getItem("clothy_wishlist") : null;
+    if (savedWish) {
+      try {
+        const parsedW = JSON.parse(savedWish);
+        if (Array.isArray(parsedW)) setWishlistIds(parsedW.filter((id) => typeof id === "string"));
       } catch {}
     }
 
@@ -207,7 +218,24 @@ export default function HomePage() {
       fetch("/api/limited").then((r) => r.json()).catch(() => ({})),
       fetch("/api/spin360").then((r) => r.json()).catch(() => ({}))
     ]).then(([prods, c, lim, sp]) => {
-      if (Array.isArray(prods)) setProducts(prods);
+      if (Array.isArray(prods)) {
+        setProducts(prods);
+        if (typeof window !== "undefined") {
+          const params = new URLSearchParams(window.location.search);
+          const sharedId = params.get("product");
+          if (sharedId) {
+            const match = prods.find((x: Product) => x.id === sharedId);
+            if (match) {
+              setSelected(match);
+              setImgIdx(0);
+              setViewMode("2d");
+              const firstAvail = (match.sizes || []).find((s: string) => !s.startsWith("!")) || "";
+              setQty(1);
+              setPieceSizes([firstAvail]);
+            }
+          }
+        }
+      }
       if (c && Array.isArray(c.categories)) {
         setCfg((prev) => ({ ...prev, ...c }));
       }
@@ -272,6 +300,159 @@ export default function HomePage() {
     }
   }
 
+  function toggleWishlist(productId: string) {
+    setWishlistIds((prev) => {
+      const exists = prev.includes(productId);
+      const next = exists ? prev.filter((id) => id !== productId) : [productId, ...prev];
+      if (typeof window !== "undefined") {
+        localStorage.setItem("clothy_wishlist", JSON.stringify(next));
+      }
+      setToast(
+        exists
+          ? lang === "ar"
+            ? "تمت إزالة القطعة من المفضلة"
+            : "Removed from favorites"
+          : lang === "ar"
+          ? "تمت إضافة القطعة إلى المفضلة ♥"
+          : "Saved to favorites ♥"
+      );
+      setTimeout(() => setToast(""), 2000);
+      return next;
+    });
+  }
+
+  function getProductShareUrl(product: Product): string {
+    if (typeof window === "undefined") return `https://clothy-store-kappa.vercel.app/?product=${product.id}`;
+    return `${window.location.origin}/?product=${encodeURIComponent(product.id)}`;
+  }
+
+  async function copyProductShareLink(product: Product) {
+    const url = getProductShareUrl(product);
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {}
+    setToast(lang === "ar" ? "تم نسخ رابط المنتج ✓" : "Product link copied ✓");
+    setTimeout(() => setToast(""), 2400);
+  }
+
+  async function createAndShareStoryCard(product: Product, platformName: string) {
+    setGeneratingStory(true);
+    const shareUrl = getProductShareUrl(product);
+    try {
+      await navigator.clipboard?.writeText(shareUrl).catch(() => {});
+      const canvas = document.createElement("canvas");
+      canvas.width = 1080;
+      canvas.height = 1920;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("no canvas");
+
+      // Luxury obsidian gradient background
+      const bg = ctx.createRadialGradient(540, 820, 80, 540, 960, 1180);
+      bg.addColorStop(0, "#1d1a14");
+      bg.addColorStop(0.55, "#0B0B0D");
+      bg.addColorStop(1, "#050506");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 1080, 1920);
+
+      // Gold outer border frame
+      ctx.strokeStyle = "rgba(201,169,110,0.4)";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(56, 56, 968, 1808);
+
+      // Header branding
+      ctx.fillStyle = "#C9A96E";
+      ctx.font = "bold 54px Georgia, serif";
+      ctx.textAlign = "center";
+      ctx.fillText("CLOTHY STORE", 540, 185);
+      ctx.fillStyle = "rgba(244,239,230,0.55)";
+      ctx.font = "28px Arial, sans-serif";
+      ctx.fillText("LUXURY STREETWEAR", 540, 238);
+
+      // Product photo frame
+      const frameX = 110;
+      const frameY = 300;
+      const frameW = 860;
+      const frameH = 1120;
+      ctx.fillStyle = "#18181d";
+      ctx.fillRect(frameX, frameY, frameW, frameH);
+
+      if (product.images?.[0]) {
+        try {
+          const pImg = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const el = new Image();
+            el.crossOrigin = "anonymous";
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error("img err"));
+            el.src = product.images[0];
+          });
+          const scale = Math.max(frameW / pImg.naturalWidth, frameH / pImg.naturalHeight);
+          const dw = pImg.naturalWidth * scale;
+          const dh = pImg.naturalHeight * scale;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(frameX, frameY, frameW, frameH);
+          ctx.clip();
+          ctx.drawImage(pImg, frameX + (frameW - dw) / 2, frameY + (frameH - dh) / 2, dw, dh);
+          ctx.restore();
+        } catch {}
+      }
+
+      // Product title + price
+      ctx.fillStyle = "#F4EFE6";
+      ctx.font = "bold 48px Arial, sans-serif";
+      const label = product.name.length > 28 ? product.name.slice(0, 26) + "..." : product.name;
+      ctx.fillText(label, 540, 1525);
+
+      ctx.fillStyle = "#C9A96E";
+      ctx.font = "bold 56px Arial, sans-serif";
+      ctx.fillText(formatMoney(product.price, product.id), 540, 1615);
+
+      ctx.fillStyle = "rgba(244,239,230,0.7)";
+      ctx.font = "28px Arial, sans-serif";
+      ctx.fillText(shareUrl.replace(/^https?:\/\//, ""), 540, 1735);
+
+      ctx.fillStyle = "#C9A96E";
+      ctx.font = "bold 24px Arial, sans-serif";
+      ctx.fillText("SHOP NOW", 540, 1795);
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), "image/png", 0.95)
+      );
+
+      if (blob) {
+        const file = new File([blob], `clothy-story-${product.id}.png`, { type: "image/png" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            files: [file],
+            title: product.name,
+            text: `${product.name} — ${shareUrl}`
+          });
+          setToast(lang === "ar" ? "تم تجهيز بطاقة الستوري ونسخ الرابط ✓" : "Story card ready & link copied ✓");
+          setTimeout(() => setToast(""), 2800);
+          return;
+        }
+        const dlUrl = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = dlUrl;
+        a.download = `clothy-story-${product.id}.png`;
+        a.click();
+        URL.revokeObjectURL(dlUrl);
+      }
+
+      setToast(
+        lang === "ar"
+          ? `تم حفظ بطاقة ستوري ${platformName} ونسخ الرابط ✓`
+          : `${platformName} Story card saved & link copied ✓`
+      );
+      setTimeout(() => setToast(""), 3200);
+    } catch {
+      setToast(lang === "ar" ? "تم نسخ رابط المنتج ✓" : "Product link copied ✓");
+      setTimeout(() => setToast(""), 2400);
+    } finally {
+      setGeneratingStory(false);
+    }
+  }
+
   function chooseCurrency(code: CurrencyCode) {
     setCurrency(code);
     setCurrOpen(false);
@@ -304,6 +485,7 @@ export default function HomePage() {
   function openProduct(p: Product) {
     setSelected(p);
     setModalCurrOpen(false);
+    setShareOpen(false);
     setImgIdx(0);
     setViewMode("2d");
     const firstAvail = (p.sizes || []).find((s) => !s.startsWith("!")) || "";
@@ -829,6 +1011,80 @@ export default function HomePage() {
         </div>
       )}
 
+      {wishlistOpen && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setWishlistOpen(false)}
+        >
+          <div
+            className="w-full max-w-md max-h-[82vh] overflow-y-auto rounded-3xl bg-[#121216] border border-[#C9A96E]/35 p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#C9A96E]">
+                ♥ {lang === "ar" ? "المفضلة" : "Favorites"} ({wishlistIds.length})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setWishlistOpen(false)}
+                className="w-7 h-7 rounded-full bg-white/10 text-white/80 text-xs flex items-center justify-center"
+              >
+                ✕
+              </button>
+            </div>
+
+            {wishlistIds.length === 0 ? (
+              <p className="text-xs text-white/50 text-center py-8">
+                {lang === "ar"
+                  ? "لا توجد قطع في المفضلة بعد — افتح أي قطعة واضغط على القلب لحفظها هنا."
+                  : "No saved pieces yet — open any piece and tap the heart icon."}
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {products
+                  .filter((p) => wishlistIds.includes(p.id))
+                  .map((p) => (
+                    <div
+                      key={p.id}
+                      onClick={() => {
+                        setWishlistOpen(false);
+                        openProduct(p);
+                      }}
+                      className="flex items-center gap-3 p-2.5 rounded-2xl bg-[#1A1A20] border border-white/10 hover:border-[#C9A96E]/45 cursor-pointer transition"
+                    >
+                      {p.images?.[0] && (
+                        <img
+                          src={p.images[0]}
+                          alt={p.name}
+                          className="w-12 h-14 rounded-xl object-cover shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p dir="auto" className="text-xs font-bold text-[#F4EFE6] truncate">
+                          {p.name}
+                        </p>
+                        <p className="text-xs font-bold text-[#C9A96E] mt-0.5 font-[family-name:var(--font-sans-lux)]">
+                          {formatMoney(p.price, p.id)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleWishlist(p.id);
+                        }}
+                        className="w-7 h-7 rounded-full bg-white/5 hover:bg-red-500/20 text-white/60 hover:text-red-300 text-xs flex items-center justify-center shrink-0"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {notifyTarget && (
         <div
           className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
@@ -917,6 +1173,20 @@ export default function HomePage() {
               </span>
             </a>
 
+            <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setWishlistOpen(true)}
+              aria-label="Favorites"
+              className="relative inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-[#141418] border border-white/15 text-xs text-[#C9A96E] shrink-0"
+            >
+              <span>{wishlistIds.length > 0 ? "♥" : "♡"}</span>
+              {wishlistIds.length > 0 && (
+                <span className="text-[10px] font-bold font-[family-name:var(--font-sans-lux)]">
+                  {wishlistIds.length}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -937,6 +1207,7 @@ export default function HomePage() {
                 </span>
               )}
             </button>
+            </div>
           </div>
 
           <div className="flex items-center justify-center gap-2">
@@ -1046,6 +1317,20 @@ export default function HomePage() {
               {cartCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-[10px] font-extrabold font-[family-name:var(--font-sans-lux)]">
                   {cartCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setWishlistOpen(true)}
+              aria-label="Favorites"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#141418] border border-white/15 text-xs font-bold text-[#C9A96E] hover:border-[#C9A96E]/45 transition"
+            >
+              <span>{wishlistIds.length > 0 ? "♥" : "♡"}</span>
+              {wishlistIds.length > 0 && (
+                <span className="text-[11px] font-[family-name:var(--font-sans-lux)]">
+                  {wishlistIds.length}
                 </span>
               )}
             </button>
@@ -1523,7 +1808,7 @@ export default function HomePage() {
                       </>
                     )}
                   </>
-                ) : spin360Map[selected.id]?.length >= 2 ? (
+                ) : (spin360Map[selected.id]?.length >= 2 || isSpin360VideoUrl(spin360Map[selected.id]?.[0])) ? (
                   <Spin360Viewer
                     frames={spin360Map[selected.id]}
                     name={selected.name}
@@ -1614,6 +1899,115 @@ export default function HomePage() {
                       <img src={src} alt="" className="w-full h-full object-cover" />
                     </button>
                   ))}
+                </div>
+              )}
+
+              {/* Subtle Inside-Product Action Bar: Heart Wishlist + Share Link / Story */}
+              <div className="flex items-center justify-between gap-2 px-5 py-2.5 bg-[#121216] border-t border-white/5">
+                <button
+                  type="button"
+                  onClick={() => toggleWishlist(selected.id)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition ${
+                    wishlistIds.includes(selected.id)
+                      ? "bg-[#C9A96E]/20 border-[#C9A96E] text-[#C9A96E]"
+                      : "bg-[#1A1A20] border-white/10 text-[#F4EFE6]/80 hover:border-[#C9A96E]/45 hover:text-[#C9A96E]"
+                  }`}
+                >
+                  <span className="text-sm leading-none">
+                    {wishlistIds.includes(selected.id) ? "♥" : "♡"}
+                  </span>
+                  <span>
+                    {wishlistIds.includes(selected.id)
+                      ? lang === "ar"
+                        ? "في المفضلة"
+                        : "Saved"
+                      : lang === "ar"
+                      ? "المفضلة"
+                      : "Favorite"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShareOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#1A1A20] border border-white/10 hover:border-[#C9A96E]/45 text-xs font-bold text-[#F4EFE6]/85 hover:text-[#C9A96E] transition"
+                >
+                  <span>↗</span>
+                  <span>{lang === "ar" ? "مشاركة" : "Share"}</span>
+                </button>
+              </div>
+
+              {shareOpen && (
+                <div className="px-5 pb-3.5 bg-[#121216] space-y-2 border-t border-white/5 pt-2.5">
+                  <p className="text-[10px] text-white/50">
+                    {lang === "ar"
+                      ? "مشاركة فورية أو تصميم بطاقة ستوري (9:16) جاهزة مع الرابط:"
+                      : "Share directly or generate a ready-to-post 9:16 Story card:"}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      disabled={generatingStory}
+                      onClick={() => createAndShareStoryCard(selected, "Instagram")}
+                      className="px-3 py-1.5 rounded-full bg-gradient-to-r from-pink-500/20 to-amber-500/20 border border-pink-500/40 text-[11px] font-bold text-pink-200 disabled:opacity-50"
+                    >
+                      Instagram Story
+                    </button>
+                    <button
+                      type="button"
+                      disabled={generatingStory}
+                      onClick={() => createAndShareStoryCard(selected, "TikTok")}
+                      className="px-3 py-1.5 rounded-full bg-white/10 border border-white/20 text-[11px] font-bold text-white disabled:opacity-50"
+                    >
+                      TikTok Story
+                    </button>
+                    <button
+                      type="button"
+                      disabled={generatingStory}
+                      onClick={() => createAndShareStoryCard(selected, "Snapchat")}
+                      className="px-3 py-1.5 rounded-full bg-yellow-400/15 border border-yellow-400/40 text-[11px] font-bold text-yellow-200 disabled:opacity-50"
+                    >
+                      Snapchat
+                    </button>
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(
+                        `${selected.name} — ${formatMoney(selected.price, selected.id)}
+${getProductShareUrl(selected)}`
+                      )}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-bold text-emerald-300"
+                    >
+                      WhatsApp
+                    </a>
+                    <a
+                      href={`https://t.me/share/url?url=${encodeURIComponent(
+                        getProductShareUrl(selected)
+                      )}&text=${encodeURIComponent(selected.name)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-[11px] font-bold text-sky-300"
+                    >
+                      Telegram
+                    </a>
+                    <a
+                      href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
+                        getProductShareUrl(selected)
+                      )}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1.5 rounded-full bg-blue-500/15 border border-blue-500/35 text-[11px] font-bold text-blue-300"
+                    >
+                      Facebook
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => copyProductShareLink(selected)}
+                      className="px-3 py-1.5 rounded-full bg-[#C9A96E]/20 border border-[#C9A96E]/50 text-[11px] font-bold text-[#C9A96E]"
+                    >
+                      {lang === "ar" ? "نسخ الرابط" : "Copy Link"}
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
