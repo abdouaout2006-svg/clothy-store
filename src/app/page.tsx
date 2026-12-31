@@ -101,7 +101,7 @@ function recommendSizeForBody(
 }
 
 export default function HomePage() {
-  const [lang, setLang] = useState<Lang>("ar");
+  const [lang, setLang] = useState<Lang>("en");
   const [langOpen, setLangOpen] = useState(false);
 
   const [currency, setCurrency] = useState<CurrencyCode>("DZD");
@@ -1201,7 +1201,7 @@ export default function HomePage() {
                   : "border-[#C9A96E]/35"
               }`}
             >
-              <span aria-hidden="true">🛍</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true" className="text-[#C9A96E]"><path d="M5 8h14l-1 13H6L5 8z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></svg>
               {cartCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-[10px] font-extrabold font-[family-name:var(--font-sans-lux)]">
                   {cartCount}
@@ -1214,7 +1214,7 @@ export default function HomePage() {
           <div className="flex items-center justify-center gap-2">
             <a
               href="/track"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#141418] border border-white/10 text-[10px] font-medium text-[#F4EFE6]/80 whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-[2px] bg-[#0B0B0E] border border-white/15 text-[10px] font-normal tracking-wide text-[#F4EFE6]/85 whitespace-nowrap hover:border-[#C9A96E]/60 transition"
             >
               <span>{t.trackOrderNav}</span>
             </a>
@@ -1226,7 +1226,7 @@ export default function HomePage() {
                   setCurrOpen((o) => !o);
                   setLangOpen(false);
                 }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#141418] border border-white/15 text-[10px] font-bold text-[#F4EFE6]/85 font-[family-name:var(--font-sans-lux)]"
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-[2px] bg-[#0B0B0E] border border-white/15 text-[10px] font-medium tracking-[0.12em] text-[#F4EFE6]/85 font-[family-name:var(--font-sans-lux)] hover:border-[#C9A96E]/60 transition"
               >
                 <span>{currency}</span>
                 <span className="text-[8px] opacity-75">▾</span>
@@ -1262,7 +1262,7 @@ export default function HomePage() {
                   setLangOpen((o) => !o);
                   setCurrOpen(false);
                 }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#141418] border border-[#C9A96E]/35 text-[10px] font-bold text-[#C9A96E] font-[family-name:var(--font-sans-lux)]"
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-[2px] bg-[#0B0B0E] border border-[#C9A96E]/40 text-[10px] font-medium tracking-[0.12em] text-[#C9A96E] font-[family-name:var(--font-sans-lux)] hover:border-[#C9A96E] transition"
               >
                                 <span>{curLangObj.short}</span>
                 <span className="text-[8px] opacity-75">▾</span>
@@ -1312,7 +1312,7 @@ export default function HomePage() {
                   : "border-[#C9A96E]/35"
               }`}
             >
-              <span aria-hidden="true">🛍</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true" className="text-[#C9A96E]"><path d="M5 8h14l-1 13H6L5 8z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></svg>
               {cartCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-[10px] font-extrabold font-[family-name:var(--font-sans-lux)]">
                   {cartCount}
@@ -1472,7 +1472,7 @@ export default function HomePage() {
           </div>
 
           <div className="animate-appear-void space-y-4 pt-6 sm:pt-8">
-            <h1 className="text-2xl sm:text-4xl lg:text-[44px] font-light tracking-[0.04em] text-[#F4EFE6] font-[family-name:var(--font-serif-lux)] leading-tight">
+            <h1 className={`text-3xl sm:text-4xl lg:text-[46px] font-normal tracking-[0.03em] text-[#F4EFE6] leading-snug ${isRtl ? "font-[family-name:var(--font-arabic-serif)]" : "font-[family-name:var(--font-serif-lux)] font-light"}`}>
               {t.heroTitle}
             </h1>
             <p className="text-xs sm:text-sm text-[#F4EFE6]/55 max-w-md mx-auto leading-relaxed font-light">
@@ -1508,7 +1508,7 @@ export default function HomePage() {
           <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
             <button
               onClick={() => setCat("ALL")}
-              className={`px-5 py-2 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition-all duration-300 ${
+              className={`px-5 py-2 rounded-[2px] text-xs sm:text-sm font-medium whitespace-nowrap transition-all duration-300 ${
                 cat === "ALL"
                   ? "bg-[#C9A96E] text-[#0B0B0D] shadow-[0_0_20px_rgba(201,169,110,0.25)]"
                   : "bg-[#141418] text-[#F4EFE6]/70 border border-white/10 hover:border-[#C9A96E]/40"
@@ -1520,7 +1520,7 @@ export default function HomePage() {
               <button
                 key={c}
                 onClick={() => setCat(c)}
-                className={`px-5 py-2 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition-all duration-300 ${
+                className={`px-5 py-2 rounded-[2px] text-xs sm:text-sm font-medium whitespace-nowrap transition-all duration-300 ${
                   cat === c
                     ? "bg-[#C9A96E] text-[#0B0B0D] shadow-[0_0_20px_rgba(201,169,110,0.25)]"
                     : "bg-[#141418] text-[#F4EFE6]/70 border border-white/10 hover:border-[#C9A96E]/40"
@@ -2253,7 +2253,7 @@ ${getProductShareUrl(selected)}`
                         onClick={handleAddToCart}
                         className="w-full py-3.5 rounded-full bg-[#1A1A20] border border-[#C9A96E]/45 text-[#C9A96E] font-bold text-xs hover:bg-[#C9A96E]/10 transition"
                       >
-                        🛍 {t.addToCart}
+                        {t.addToCart}
                       </button>
                     </div>
                   ) : (
@@ -2277,7 +2277,7 @@ ${getProductShareUrl(selected)}`
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-white/10 pb-3 gap-2">
-              <h2 className="text-base sm:text-lg font-bold text-[#C9A96E]">🛍 {t.cartTitle} ({cartCount})</h2>
+              <h2 className="text-base sm:text-lg font-bold text-[#C9A96E]">{t.cartTitle} ({cartCount})</h2>
               <div className="flex items-center gap-2">
                 <div className="relative">
                   <button
