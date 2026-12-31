@@ -2,9 +2,9 @@
 import { useEffect, useState } from "react";
 import { WILAYAS } from "@/lib/wilayas";
 import { CURRENCIES, CurrencyCode } from "@/lib/i18n";
-import Spin360Viewer, { isSpin360VideoUrl } from "@/components/Spin360Viewer";
 import LookbookAdminPanel from "@/components/LookbookAdminPanel";
 import type { LookbookItem } from "@/components/LookbookCarousel";
+import VipBroadcastPanel from "@/components/VipBroadcastPanel";
 
 interface Product {
   id: string;
@@ -135,7 +135,7 @@ function parseOrderMeta(raw?: string): ParsedOrderMeta | null {
   }
 }
 
-type Tab = "orders" | "products" | "promos" | "analytics" | "vip" | "storefront" | "settings" | "spin360" | "lookbook";
+type Tab = "orders" | "products" | "promos" | "analytics" | "vip" | "storefront" | "settings" | "lookbook";
 
 export default function AdminPage() {
   const [authed, setAuthed] = useState(false);
@@ -168,8 +168,6 @@ export default function AdminPage() {
   const [newLimitedEnabled, setNewLimitedEnabled] = useState(false);
   const [newLimitedCount, setNewLimitedCount] = useState("100");
   const [savingLimitedId, setSavingLimitedId] = useState<string | null>(null);
-  const [spin360Map, setSpin360Map] = useState<Record<string, string[]>>({});
-  const [uploading360Id, setUploading360Id] = useState<string | null>(null);
   const [lookbook, setLookbook] = useState<LookbookItem[]>([]);
   const [savingLookbook, setSavingLookbook] = useState(false);
   const [uploadingProdImgId, setUploadingProdImgId] = useState<string | null>(null);
@@ -203,7 +201,7 @@ export default function AdminPage() {
   }
 
   async function loadAll() {
-    const [oRes, pRes, cRes, fRes, vRes, sRes, prRes, limRes, spRes, lbRes] = await Promise.all([
+    const [oRes, pRes, cRes, fRes, vRes, sRes, prRes, limRes, lbRes] = await Promise.all([
       fetch("/api/orders"),
       fetch("/api/products"),
       fetch("/api/config"),
@@ -212,7 +210,6 @@ export default function AdminPage() {
       fetch("/api/stock"),
       fetch("/api/promos"),
       fetch("/api/limited"),
-      fetch("/api/spin360"),
       fetch("/api/lookbook")
     ]);
     if (oRes.status === 401) {
@@ -270,10 +267,6 @@ export default function AdminPage() {
     if (limRes.ok) {
       const lm = await limRes.json();
       if (lm && typeof lm === "object") setLimitedMap(lm);
-    }
-    if (spRes.ok) {
-      const sp = await spRes.json();
-      if (sp && typeof sp === "object") setSpin360Map(sp);
     }
     if (lbRes.ok) {
       const lb = await lbRes.json();
@@ -699,122 +692,6 @@ export default function AdminPage() {
     return data.url;
   }
 
-  async function saveSpinFrames(productId: string, frames: string[], msg: string) {
-    const res = await fetch("/api/spin360", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ productId, frames })
-    });
-    if (res.ok) {
-      const updated = await res.json();
-      setSpin360Map(updated);
-      notify(msg);
-    } else {
-      notify("تعذر حفظ صور 360°");
-    }
-  }
-
-  async function handleUpload360Video(productId: string, file: File) {
-    if (file.size > 4.4 * 1024 * 1024) {
-      notify("حجم الفيديو أكبر من 4.4 MB — يفضّل ضغطه أو قصّه لـ 4–6 ثواني");
-      return;
-    }
-    setUploading360Id(productId);
-    try {
-      const ext = (file.name.split(".").pop() || "mp4").toLowerCase();
-      const url = await uploadSingleBlobToStorage(file, `spin360-${productId}.${ext}`);
-      await saveSpinFrames(productId, [url], "تم رفع فيديو 360° بنجاح ✓");
-    } catch {
-      notify("حدث خطأ أثناء رفع فيديو 360°");
-    } finally {
-      setUploading360Id(null);
-    }
-  }
-
-  async function handleUpload360Grid(productId: string, file: File) {
-    setUploading360Id(productId);
-    try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error("Read error"));
-        reader.readAsDataURL(file);
-      });
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const el = new Image();
-        el.onload = () => resolve(el);
-        el.onerror = () => reject(new Error("Image load error"));
-        el.src = dataUrl;
-      });
-
-      const cols = 4;
-      const rows = 2;
-      const cellW = img.naturalWidth / cols;
-      const cellH = img.naturalHeight / rows;
-      // Trim 2% inside each cell edge to cleanly eliminate white divider lines
-      const padX = cellW * 0.02;
-      const padY = cellH * 0.02;
-
-      const uploadedUrls: string[] = [];
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const canvas = document.createElement("canvas");
-          const outW = 680;
-          const outH = Math.round(outW * ((cellH - padY * 2) / (cellW - padX * 2)));
-          canvas.width = outW;
-          canvas.height = Math.max(400, outH);
-          const ctx = canvas.getContext("2d");
-          if (!ctx) throw new Error("Canvas unavailable");
-          ctx.drawImage(
-            img,
-            c * cellW + padX,
-            r * cellH + padY,
-            cellW - padX * 2,
-            cellH - padY * 2,
-            0,
-            0,
-            canvas.width,
-            canvas.height
-          );
-          const blob = await new Promise<Blob>((resolve, reject) => {
-            canvas.toBlob(
-              (b) => (b ? resolve(b) : reject(new Error("Blob conversion failed"))),
-              "image/webp",
-              0.86
-            );
-          });
-          const idx = r * cols + c;
-          const url = await uploadSingleBlobToStorage(blob, `spin360-${productId}-${idx}.webp`);
-          uploadedUrls.push(url);
-        }
-      }
-
-      await saveSpinFrames(productId, uploadedUrls, "تم قصّ الشبكة ورفع 8 زوايا 360° بنجاح ✓");
-    } catch {
-      notify("حدث خطأ أثناء قص أو رفع صورة 360°");
-    } finally {
-      setUploading360Id(null);
-    }
-  }
-
-  async function handleUpload360Individual(productId: string, files: FileList | null) {
-    if (!files || files.length === 0) return;
-    setUploading360Id(productId);
-    try {
-      const sorted = Array.from(files);
-      const uploadedUrls: string[] = [];
-      for (let i = 0; i < sorted.length; i++) {
-        const url = await uploadSingleBlobToStorage(sorted[i], sorted[i].name || `angle-${i}.webp`);
-        uploadedUrls.push(url);
-      }
-      await saveSpinFrames(productId, uploadedUrls, `تم رفع ${uploadedUrls.length} صورة 360° بنجاح ✓`);
-    } catch {
-      notify("حدث خطأ أثناء رفع صور 360°");
-    } finally {
-      setUploading360Id(null);
-    }
-  }
-
   function getOrderMonthKey(iso: string): string {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return "unknown";
@@ -1109,8 +986,7 @@ export default function AdminPage() {
             { id: "vip", label: `عملاء VIP (${vipList.length})` },
             { id: "storefront", label: "الأقسام" },
             { id: "settings", label: "التوصيل والدفع والعملات" },
-            { id: "spin360", label: "360°" },
-            { id: "lookbook", label: `المانيكانات (${lookbook.length})` }
+            { id: "lookbook", label: "الإطلالات (10)" }
           ].map((t) => (
             <button
               key={t.id}
@@ -2255,7 +2131,15 @@ export default function AdminPage() {
 
         {/* TAB 5: VIP SUBSCRIBERS */}
         {tab === "vip" && (
-          <section className="bg-[#121216] border border-[#C9A96E]/20 rounded-3xl p-5 sm:p-6 space-y-4">
+          <div className="space-y-5">
+            <VipBroadcastPanel
+              vipCount={vipList.length}
+              looks={lookbook}
+              products={products}
+              uploadBlob={uploadSingleBlobToStorage}
+              onNotify={notify}
+            />
+            <section className="bg-[#121216] border border-[#C9A96E]/20 rounded-3xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-bold text-[#C9A96E]">قائمة عملاء VIP ({vipList.length})</h2>
@@ -2297,6 +2181,7 @@ export default function AdminPage() {
               </div>
             )}
           </section>
+          </div>
         )}
 
         {/* TAB 6: CATEGORIES */}
@@ -2524,143 +2409,6 @@ export default function AdminPage() {
           </section>
         )}
 
-        {/* TAB 8: DEDICATED 360° MANAGER (GHOST MANNEQUIN — 4×2 AUTO-SLICE OR INDIVIDUAL FRAMES) */}
-        {tab === "spin360" && (
-          <section className="space-y-4">
-            <div className="bg-[#121216] border border-[#C9A96E]/25 rounded-3xl p-5 sm:p-6">
-              <h2 className="text-sm sm:text-base font-bold text-[#C9A96E]">
-                إدارة عارض 360° (اللبس بدون مجسم)
-              </h2>
-              <p className="text-xs text-white/55 mt-1 leading-relaxed">
-                ارفع صورة شبكة 4×2 كاملة (مثل 8 زوايا في صورة واحدة) وسيتم قصّها تلقائياً بدون فواصل ورفعها فوراً، أو ارفع الصور المنفردة بالترتيب. أي منتج بدون صور 360° سيبقى يظهر للزبون بحالة Coming Soon.
-              </p>
-            </div>
-
-            {products.length === 0 ? (
-              <p className="text-xs text-white/45 text-center py-10">لا توجد منتجات بعد</p>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {products.map((p) => {
-                  const frames = spin360Map[p.id] || [];
-                  const isVid = frames.length >= 1 && isSpin360VideoUrl(frames[0]);
-                  const hasSpin = isVid || frames.length >= 2;
-                  const busy = uploading360Id === p.id;
-                  return (
-                    <div
-                      key={p.id}
-                      className="bg-[#121216] border border-white/10 rounded-2xl p-4 space-y-3 flex flex-col justify-between"
-                    >
-                      <div className="space-y-3">
-                        <div className="flex items-center gap-3">
-                          <div className="w-16 h-20 rounded-xl overflow-hidden bg-[#1A1A20] shrink-0 border border-white/10">
-                            {p.images?.[0] ? (
-                              <img src={p.images[0]} alt={p.name} className="w-full h-full object-cover" />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center text-[10px] text-white/30">
-                                —
-                              </div>
-                            )}
-                          </div>
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <h3 dir="auto" className="text-sm font-bold text-[#F4EFE6] truncate">
-                              {p.name}
-                            </h3>
-                            <span
-                              className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                                hasSpin
-                                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                                  : "bg-white/5 text-white/50 border-white/10"
-                              }`}
-                            >
-                              {isVid ? "فيديو 360° جاهز (MP4)" : hasSpin ? `جاهز 360° (${frames.length} زاوية)` : "Coming Soon"}
-                            </span>
-                          </div>
-                        </div>
-
-                        {hasSpin && (
-                          <div className="w-full h-44 rounded-xl overflow-hidden border border-[#C9A96E]/30">
-                            <Spin360Viewer frames={frames} name={p.name} compact />
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="space-y-2 pt-1">
-                        <label
-                          className={`block w-full text-center py-2.5 px-3 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                            busy
-                              ? "bg-[#C9A96E]/20 border-[#C9A96E]/40 text-[#C9A96E] pointer-events-none"
-                              : "bg-[#C9A96E] text-[#0B0B0D] border-[#C9A96E] hover:bg-[#d8ba82]"
-                          }`}
-                        >
-                          {busy ? "جاري الرفع..." : "🎬 رفع فيديو 360° (MP4)"}
-                          <input
-                            type="file"
-                            accept="video/mp4,video/webm,video/quicktime"
-                            disabled={busy}
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (f) handleUpload360Video(p.id, f);
-                              e.target.value = "";
-                            }}
-                            className="hidden"
-                          />
-                        </label>
-
-                        <label
-                          className={`block w-full text-center py-2 px-3 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
-                            busy
-                              ? "bg-[#1A1A20] border-white/10 text-white/40 pointer-events-none"
-                              : "bg-[#1A1A20] text-[#C9A96E] border-[#C9A96E]/35 hover:bg-[#C9A96E]/10"
-                          }`}
-                        >
-                          {busy ? "جاري القص والرفع..." : "رفع شبكة 4×2 (قص تلقائي)"}
-                          <input
-                            type="file"
-                            accept="image/*"
-                            disabled={busy}
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (f) handleUpload360Grid(p.id, f);
-                              e.target.value = "";
-                            }}
-                            className="hidden"
-                          />
-                        </label>
-
-                        <div className="flex items-center gap-2">
-                          <label className="flex-1 text-center py-2 px-2 rounded-xl bg-[#1A1A20] border border-white/10 hover:border-[#C9A96E]/40 text-[11px] font-medium text-[#F4EFE6]/85 cursor-pointer transition">
-                            رفع صور منفردة
-                            <input
-                              type="file"
-                              accept="image/*"
-                              multiple
-                              disabled={busy}
-                              onChange={(e) => {
-                                handleUpload360Individual(p.id, e.target.files);
-                                e.target.value = "";
-                              }}
-                              className="hidden"
-                            />
-                          </label>
-                          {hasSpin && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => saveSpinFrames(p.id, [], "تم حذف صور 360° (العودة إلى Coming Soon)")}
-                              className="px-3 py-2 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-[11px] font-bold"
-                            >
-                              حذف
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        )}
         {tab === "lookbook" && (
           <LookbookAdminPanel
             looks={lookbook}

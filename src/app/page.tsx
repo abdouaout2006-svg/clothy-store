@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { WILAYAS } from "@/lib/wilayas";
 import { CURRENCIES, CurrencyCode, LANGUAGES, Lang, TRANSLATIONS } from "@/lib/i18n";
 import LookbookCarousel, { type LookbookItem } from "@/components/LookbookCarousel";
-import Spin360Viewer, { isSpin360VideoUrl } from "@/components/Spin360Viewer";
 
 interface Product {
   id: string;
@@ -124,7 +123,6 @@ export default function HomePage() {
   const [cat, setCat] = useState("ALL");
   const [selected, setSelected] = useState<Product | null>(null);
   const [imgIdx, setImgIdx] = useState(0);
-  const [viewMode, setViewMode] = useState<"2d" | "360">("2d");
   const [touchX, setTouchX] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -168,7 +166,6 @@ export default function HomePage() {
   const [vipJoined, setVipJoined] = useState(false);
 
   const [limitedMap, setLimitedMap] = useState<Record<string, { enabled: boolean; count: number }>>({});
-  const [spin360Map, setSpin360Map] = useState<Record<string, string[]>>({});
   const [lookbook, setLookbook] = useState<LookbookItem[]>([]);
   const [notifyTarget, setNotifyTarget] = useState<Product | null>(null);
   const [notifyEmail, setNotifyEmail] = useState("");
@@ -217,9 +214,8 @@ export default function HomePage() {
       fetch("/api/products").then((r) => r.json()).catch(() => []),
       fetch("/api/config").then((r) => r.json()).catch(() => null),
       fetch("/api/limited").then((r) => r.json()).catch(() => ({})),
-      fetch("/api/spin360").then((r) => r.json()).catch(() => ({})),
       fetch("/api/lookbook").then((r) => r.json()).catch(() => ({ looks: [] }))
-    ]).then(([prods, c, lim, sp, lb]) => {
+    ]).then(([prods, c, lim, lb]) => {
       if (Array.isArray(prods)) {
         setProducts(prods);
         if (typeof window !== "undefined") {
@@ -230,7 +226,6 @@ export default function HomePage() {
             if (match) {
               setSelected(match);
               setImgIdx(0);
-              setViewMode("2d");
               const firstAvail = (match.sizes || []).find((s: string) => !s.startsWith("!")) || "";
               setQty(1);
               setPieceSizes([firstAvail]);
@@ -243,9 +238,6 @@ export default function HomePage() {
       }
       if (lim && typeof lim === "object") {
         setLimitedMap(lim);
-      }
-      if (sp && typeof sp === "object") {
-        setSpin360Map(sp);
       }
       if (lb && Array.isArray(lb.looks)) {
         setLookbook(lb.looks);
@@ -492,7 +484,6 @@ export default function HomePage() {
     setModalCurrOpen(false);
     setShareOpen(false);
     setImgIdx(0);
-    setViewMode("2d");
     const firstAvail = (p.sizes || []).find((s) => !s.startsWith("!")) || "";
     setQty(1);
     setPieceSizes([firstAvail]);
@@ -1760,22 +1751,20 @@ export default function HomePage() {
             className="bg-[#121216] border border-[#C9A96E]/25 w-full lg:max-w-5xl lg:rounded-3xl rounded-t-3xl max-h-[94vh] overflow-y-auto shadow-2xl lg:grid lg:grid-cols-12"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Left/Top Gallery Column with 2D / 360° Switcher */}
+            {/* Left/Top Gallery Column */}
             <div className="lg:col-span-6 lg:border-e lg:border-white/10 lg:flex lg:flex-col lg:justify-between bg-[#0B0B0D]">
               <div
                 className="relative aspect-[3/4] sm:aspect-[4/3] lg:aspect-[4/5] bg-[#0B0B0D] overflow-hidden rounded-t-3xl lg:rounded-tr-none lg:rounded-tl-3xl"
                 onTouchStart={(e) => setTouchX(e.touches[0].clientX)}
                 onTouchEnd={(e) => {
-                  if (viewMode !== "2d" || touchX === null || imgs.length < 2) return;
+                  if (touchX === null || imgs.length < 2) return;
                   const diff = e.changedTouches[0].clientX - touchX;
                   if (diff > 40) setImgIdx((i) => (i - 1 + imgs.length) % imgs.length);
                   else if (diff < -40) setImgIdx((i) => (i + 1) % imgs.length);
                   setTouchX(null);
                 }}
               >
-                {viewMode === "2d" ? (
-                  <>
-                    {imgs[imgIdx] ? (
+                {imgs[imgIdx] ? (
                       <img src={imgs[imgIdx]} alt={selected.name} className="w-full h-full object-cover" />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-white/30">{t.noImage}</div>
@@ -1811,38 +1800,6 @@ export default function HomePage() {
                         </div>
                       </>
                     )}
-                  </>
-                ) : (spin360Map[selected.id]?.length >= 2 || isSpin360VideoUrl(spin360Map[selected.id]?.[0])) ? (
-                  <Spin360Viewer
-                    frames={spin360Map[selected.id]}
-                    name={selected.name}
-                    isRtl={isRtl}
-                  />
-                ) : (
-                  /* Empty Luxury 360° Studio Stage (Coming Soon) */
-                  <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center relative bg-[radial-gradient(circle_at_center,_rgba(201,169,110,0.16)_0%,_rgba(11,11,13,1)_72%)]">
-                    <div className="relative w-44 h-44 sm:w-52 sm:h-52 flex items-center justify-center">
-                      {/* Rotating Golden Orbital Ring */}
-                      <div className="animate-orbit-slow absolute inset-0 rounded-full border border-dashed border-[#C9A96E]/45" />
-                      <div className="absolute inset-4 rounded-full border border-[#C9A96E]/20" />
-
-                      {/* Empty Translucent Glass Pedestal Silhouette */}
-                      <div className="flex flex-col items-center justify-center space-y-2">
-                        <div className="w-12 h-12 rounded-full bg-[#C9A96E]/10 border border-[#C9A96E]/35 flex items-center justify-center text-sm font-bold text-[#C9A96E] font-[family-name:var(--font-sans-lux)]">
-                          360°
-                        </div>
-                        <div className="w-24 h-1.5 rounded-full bg-gradient-to-r from-transparent via-[#C9A96E]/60 to-transparent" />
-                      </div>
-                    </div>
-
-                    <p className="mt-4 text-xs sm:text-sm font-bold text-[#C9A96E] tracking-wide">
-                      {t.studio360Title}
-                    </p>
-                    <p className="mt-1 text-[11px] text-[#F4EFE6]/55 max-w-xs">
-                      {t.studio360Sub}
-                    </p>
-                  </div>
-                )}
 
                 {/* Close Button */}
                 <button
@@ -1852,36 +1809,6 @@ export default function HomePage() {
                   ✕
                 </button>
 
-                {/* 2D Photos / 360° Switcher Pill Right Next to Gallery */}
-                <div
-                  dir="ltr"
-                  className="absolute top-3.5 left-1/2 -translate-x-1/2 z-10 inline-flex items-center rounded-full bg-black/70 backdrop-blur-md border border-[#C9A96E]/35 p-0.5"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("2d")}
-                    className={`px-3 py-1 rounded-full text-[11px] font-bold transition ${
-                      viewMode === "2d"
-                        ? "bg-[#C9A96E] text-[#0B0B0D]"
-                        : "text-[#F4EFE6]/75 hover:text-white"
-                    }`}
-                  >
-                    {t.viewPhotos}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("360")}
-                    className={`px-3 py-1 rounded-full text-[11px] font-bold transition flex items-center gap-1 font-[family-name:var(--font-sans-lux)] ${
-                      viewMode === "360"
-                        ? "bg-[#C9A96E] text-[#0B0B0D]"
-                        : "text-[#C9A96E] hover:text-white"
-                    }`}
-                  >
-                    <span>↻</span>
-                    <span>{t.view360}</span>
-                  </button>
-                </div>
-
                 {!selected.in_stock && (
                   <span className="absolute top-3.5 right-3.5 z-10 px-3.5 py-1 rounded-full bg-red-600 text-white text-xs font-bold tracking-wider uppercase">
                     SOLD OUT
@@ -1889,7 +1816,7 @@ export default function HomePage() {
                 )}
               </div>
 
-              {viewMode === "2d" && imgs.length > 1 && (
+              {imgs.length > 1 && (
                 <div className="flex gap-2 px-5 py-3 overflow-x-auto no-scrollbar bg-[#121216]">
                   {imgs.map((src, i) => (
                     <button

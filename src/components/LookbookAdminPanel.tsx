@@ -22,19 +22,8 @@ interface Props {
   uploadBlob: (blob: Blob, filename: string) => Promise<string>;
 }
 
-const DEFAULT_PIN_Y = [22, 38, 54, 70, 84];
-
-function makeNewLook(index: number): LookbookItem {
-  const num = String(index + 1).padStart(2, "0");
-  return {
-    id: `look-${Date.now()}-${Math.floor(Math.random() * 999)}`,
-    title: `${num} Look`,
-    subtitle: "",
-    imageUrl: "",
-    visible: false,
-    items: []
-  };
-}
+const MAX_LOOKS = 10;
+const DEFAULT_PIN_Y = [24, 42, 60, 76, 86];
 
 export default function LookbookAdminPanel({
   looks,
@@ -50,6 +39,22 @@ export default function LookbookAdminPanel({
   const [pinTarget, setPinTarget] = useState<{ lookId: string; productId: string } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  const normalizedLooks = useMemo(() => {
+    const base = (looks || []).slice(0, MAX_LOOKS);
+    while (base.length < MAX_LOOKS) {
+      const num = String(base.length + 1).padStart(2, "0");
+      base.push({
+        id: `look-${num}`,
+        title: `${num} Look`,
+        subtitle: "",
+        imageUrl: "",
+        visible: false,
+        items: []
+      });
+    }
+    return base;
+  }, [looks]);
+
   const productMap = useMemo(() => {
     const m = new Map<string, AdminProduct>();
     for (const p of products) m.set(p.id, p);
@@ -64,7 +69,7 @@ export default function LookbookAdminPanel({
   }, [categories, products]);
 
   function updateLook(lookId: string, updater: (prev: LookbookItem) => LookbookItem) {
-    const next = looks.map((l) => (l.id === lookId ? updater(l) : l));
+    const next = normalizedLooks.map((l) => (l.id === lookId ? updater(l) : l));
     onChangeLooks(next);
     return next;
   }
@@ -73,10 +78,10 @@ export default function LookbookAdminPanel({
     if (!file) return;
     setUploadingId(lookId);
     try {
-      const ext = file.name.split(".").pop()?.toLowerCase() || "png";
-      const url = await uploadBlob(file, `lookbook-${lookId}-${Date.now()}.${ext}`);
+      const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+      const url = await uploadBlob(file, `flatlay-${lookId}-${Date.now()}.${ext}`);
       const next = updateLook(lookId, (l) => ({ ...l, imageUrl: url, visible: true }));
-      await onSaveLooks(next, "تم رفع صورة المانيكان وحفظها بنجاح ✓");
+      await onSaveLooks(next, "تم رفع صورة الأوتفيت وحفظها بنجاح ✓");
     } catch {
       alert("تعذّر رفع الصورة. تأكد من حجمها (يفضّل أقل من 4MB) وحاول مجدداً.");
     } finally {
@@ -92,13 +97,15 @@ export default function LookbookAdminPanel({
       const newPin: LookbookPin = {
         productId: product.id,
         category,
-        x: idx % 2 === 0 ? 48 : 54,
+        x: idx % 2 === 0 ? 44 : 58,
         y: DEFAULT_PIN_Y[idx % DEFAULT_PIN_Y.length]
       };
       return { ...l, items: [...l.items, newPin] };
     });
     setPicker(null);
-    void onSaveLooks(next, `تمت إضافة «${product.name}» للمانيكان ✓`);
+    // Auto-enter pin placement mode so user can immediately tap on the garment in the photo!
+    setPinTarget({ lookId, productId: product.id });
+    void onSaveLooks(next, `تم ربط «${product.name}» — اضغط فوق مكان القطعة في الصورة لتثبيت الدبوس`);
   }
 
   function handleRemovePin(lookId: string, productId: string) {
@@ -107,31 +114,18 @@ export default function LookbookAdminPanel({
       items: l.items.filter((i) => i.productId !== productId)
     }));
     if (pinTarget?.lookId === lookId && pinTarget.productId === productId) setPinTarget(null);
-    void onSaveLooks(next, "تمت إزالة القطعة من المانيكان");
+    void onSaveLooks(next, "تمت إزالة القطعة من الإطلالة");
   }
 
   function handleMoveLook(idx: number, dir: -1 | 1) {
     const target = idx + dir;
-    if (target < 0 || target >= looks.length) return;
-    const next = [...looks];
+    if (target < 0 || target >= normalizedLooks.length) return;
+    const next = [...normalizedLooks];
     const tmp = next[idx];
     next[idx] = next[target];
     next[target] = tmp;
     onChangeLooks(next);
-    void onSaveLooks(next, "تم تحديث ترتيب المانيكانات ✓");
-  }
-
-  function handleAddLook() {
-    const next = [...looks, makeNewLook(looks.length)];
-    onChangeLooks(next);
-    void onSaveLooks(next, `تمت إضافة المانيكان رقم ${String(next.length).padStart(2, "0")} ✓`);
-  }
-
-  function handleDeleteLook(lookId: string) {
-    if (!confirm("هل تريد حذف هذا المانيكان؟")) return;
-    const next = looks.filter((l) => l.id !== lookId);
-    onChangeLooks(next);
-    void onSaveLooks(next, "تم حذف المانيكان");
+    void onSaveLooks(next, "تم تحديث ترتيب الإطلالات ✓");
   }
 
   function handlePinClickOnImage(lookId: string, e: React.MouseEvent<HTMLDivElement>) {
@@ -144,10 +138,10 @@ export default function LookbookAdminPanel({
       items: l.items.map((i) => (i.productId === pinTarget.productId ? { ...i, x, y } : i))
     }));
     setPinTarget(null);
-    void onSaveLooks(next, "تم ضبط مكان الدبوس بدقة ✓");
+    void onSaveLooks(next, "تم تثبيت مكان الدبوس فوق القطعة بنجاح ✓");
   }
 
-  function copyStylingPrompt(look: LookbookItem) {
+  function copyFlatLayPrompt(look: LookbookItem) {
     const pieceLines = look.items
       .map((i) => {
         const p = productMap.get(i.productId);
@@ -157,10 +151,10 @@ export default function LookbookAdminPanel({
       .join("\n");
 
     const prompt = [
-      "Ultra-photorealistic luxury fashion studio render of a single faceless translucent dark-smoked optical crystal glass mannequin standing straight facing forward, relaxed arms resting naturally at its sides, full body head-to-toe.",
-      "The crystal mannequin is wearing the exact attached CLOTHY STORE pieces cleanly fitted with realistic fabric drape and studio rim lighting:",
+      "Overhead top-down luxury fashion editorial flat-lay photography of a complete curated streetwear outfit neatly styled and folded on a clean muted textured fabric/stone surface (dark charcoal wool, warm beige linen, or light concrete).",
+      "Include these exact CLOTHY STORE pieces laid out harmoniously with natural realistic shadows and fabric folds:",
       pieceLines || "- (Select outfit pieces first)",
-      "Seamless pure solid dark charcoal-black studio background (#0B0B0D) or transparent PNG cutout, subtle warm gold rim light (#C9A96E) reflecting off the glass head/hands/ankles, zero text, zero watermark, sharp editorial lookbook photography, 3:4 portrait ratio."
+      "Crisp soft diffused natural daylight from the side, ultra-high-resolution magazine styling like Kith / Massimo Dutti / COS, centered balanced composition, square 1:1 ratio, zero text, zero watermark."
     ].join("\n");
 
     navigator.clipboard?.writeText(prompt).catch(() => {});
@@ -170,6 +164,7 @@ export default function LookbookAdminPanel({
 
   const pickerProducts = useMemo(() => {
     if (!picker) return [];
+    if (picker.category === "__ALL__") return products;
     return products.filter(
       (p) => (p.category || "").trim().toLowerCase() === picker.category.trim().toLowerCase()
     );
@@ -180,33 +175,24 @@ export default function LookbookAdminPanel({
       {/* Top Bar */}
       <div className="rounded-3xl bg-[#141418] border border-[#C9A96E]/25 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-serif text-[#F4EFE6]">المانيكانات التفاعلية (Lookbook)</h2>
+          <h2 className="text-lg font-serif text-[#F4EFE6]">إطلالات Flat-Lay (10 أوتفيتات)</h2>
           <p className="text-xs text-[#F4EFE6]/60 mt-1">
-            تحكم في مانيكانات الواجهة الرئيسية: كل مانيكان في بوكس مستقل، اربطه بقطع متجرك حسب التصنيف، وارفع صورة المانيكان الزجاجي جاهزة بجودة عالية لتظهر في كاروسيل &quot;Try the Look&quot;.
+            ارفع صورة الأوتفيت من فوق (Flat-Lay)، ثم اختر المنتج من متجرك واضغط مباشرة فوق مكانه في الصورة لتثبيت النقطة الذهبية — أي زبون يضغط عليها تفتح له صفحة المنتج مباشرة للطلب أو الإضافة للسلة.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleAddLook}
-            className="px-4 py-2 rounded-full bg-[#C9A96E]/15 border border-[#C9A96E]/45 text-[#C9A96E] text-xs font-bold hover:bg-[#C9A96E] hover:text-[#0B0B0D] transition"
-          >
-            + إضافة مانيكان
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void onSaveLooks(looks, "تم حفظ جميع المانيكانات بنجاح ✓")}
-            className="px-5 py-2 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold hover:bg-[#d8ba82] disabled:opacity-50 transition"
-          >
-            {saving ? "جاري الحفظ..." : "حفظ الكل"}
-          </button>
-        </div>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => void onSaveLooks(normalizedLooks, "تم حفظ جميع الإطلالات بنجاح ✓")}
+          className="shrink-0 px-5 py-2.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs font-bold hover:bg-[#d8ba82] disabled:opacity-50 transition"
+        >
+          {saving ? "جاري الحفظ..." : "حفظ الكل"}
+        </button>
       </div>
 
-      {/* Stacked Mannequin Boxes */}
+      {/* 10 Stacked Outfit Boxes */}
       <div className="space-y-4">
-        {looks.map((look, idx) => {
+        {normalizedLooks.map((look, idx) => {
           const num = String(idx + 1).padStart(2, "0");
           const isUploading = uploadingId === look.id;
           const isPinningHere = pinTarget?.lookId === look.id;
@@ -216,7 +202,7 @@ export default function LookbookAdminPanel({
               key={look.id}
               className="rounded-3xl bg-[#141418] border border-white/10 hover:border-[#C9A96E]/35 transition overflow-hidden"
             >
-              {/* Box Header */}
+              {/* Header */}
               <div className="px-4 sm:px-5 py-3.5 bg-[#0E0E12] border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   <span className="shrink-0 w-9 h-9 rounded-2xl bg-[#C9A96E]/15 border border-[#C9A96E]/40 text-[#C9A96E] font-mono text-sm font-bold flex items-center justify-center">
@@ -243,7 +229,7 @@ export default function LookbookAdminPanel({
                       const next = updateLook(look.id, (l) => ({ ...l, visible: !l.visible }));
                       void onSaveLooks(
                         next,
-                        !look.visible ? "تم إظهار المانيكان في المتجر ✓" : "تم إخفاء المانيكان من المتجر"
+                        !look.visible ? "تم إظهار الإطلالة في المتجر ✓" : "تم إخفاء الإطلالة من المتجر"
                       );
                     }}
                     className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition ${
@@ -266,71 +252,68 @@ export default function LookbookAdminPanel({
                   <button
                     type="button"
                     onClick={() => handleMoveLook(idx, 1)}
-                    disabled={idx === looks.length - 1}
+                    disabled={idx === normalizedLooks.length - 1}
                     title="تحريك للأسفل"
                     className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 disabled:opacity-25 text-xs"
                   >
                     ↓
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteLook(look.id)}
-                    title="حذف المانيكان"
-                    className="w-8 h-8 rounded-full bg-red-500/10 hover:bg-red-500/25 text-red-300 border border-red-500/25 text-xs"
-                  >
-                    ✕
-                  </button>
                 </div>
               </div>
 
-              {/* Box Body */}
-              <div className="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-5">
-                {/* Left: Mannequin Studio Image + Pin Placement */}
+              {/* Body */}
+              <div className="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-[280px_1fr] gap-5">
+                {/* Left: Flat-Lay Image + Direct Click Pin Placement */}
                 <div className="space-y-2.5">
                   <div
                     onClick={(e) => handlePinClickOnImage(look.id, e)}
-                    className={`relative aspect-[3/4] w-full rounded-2xl bg-[#0B0B0D] border overflow-hidden flex items-center justify-center ${
+                    className={`relative aspect-square w-full rounded-2xl bg-[#0B0B0D] border overflow-hidden flex items-center justify-center ${
                       isPinningHere
-                        ? "border-[#C9A96E] ring-2 ring-[#C9A96E]/40 cursor-crosshair"
+                        ? "border-[#C9A96E] ring-2 ring-[#C9A96E]/50 cursor-crosshair"
                         : "border-white/10"
                     }`}
                   >
-                    <img
-                      src={look.imageUrl || "/mannequins/spring_figure.webp"}
-                      alt={look.title}
-                      className={`h-full w-full object-contain object-bottom ${
-                        look.imageUrl ? "" : "opacity-55"
-                      }`}
-                    />
-                    {!look.imageUrl && (
-                      <div className="pointer-events-none absolute inset-x-3 bottom-3 text-center text-[10px] text-[#F4EFE6]/65 bg-black/70 rounded-xl px-2 py-1.5 border border-white/10">
-                        المانيكان الأساسي — ارفع صورة الإطلالة الجاهزة بدقة عالية
+                    {look.imageUrl ? (
+                      <img
+                        src={look.imageUrl}
+                        alt={look.title}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="p-4 text-center space-y-2">
+                        <div className="w-11 h-11 mx-auto rounded-2xl bg-[#C9A96E]/10 border border-[#C9A96E]/30 flex items-center justify-center text-[#C9A96E] font-mono text-sm font-bold">
+                          {num}
+                        </div>
+                        <p className="text-[11px] text-[#F4EFE6]/55">
+                          ارفع صورة Flat-Lay لهذا الأوتفيت
+                        </p>
                       </div>
                     )}
 
-                    {/* Pin Preview Markers */}
-                    {look.items.map((pin) => {
-                      const isTarget =
-                        pinTarget?.lookId === look.id && pinTarget.productId === pin.productId;
-                      return (
-                        <div
-                          key={pin.productId}
-                          style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
-                          className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full border-2 flex items-center justify-center ${
-                            isTarget
-                              ? "bg-[#C9A96E] border-white scale-125 shadow-[0_0_12px_rgba(201,169,110,0.9)]"
-                              : "bg-[#0B0B0D]/80 border-[#C9A96E]"
-                          }`}
-                        >
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#C9A96E]" />
-                        </div>
-                      );
-                    })}
+                    {/* Gold Pin Markers */}
+                    {look.imageUrl &&
+                      look.items.map((pin) => {
+                        const isTarget =
+                          pinTarget?.lookId === look.id && pinTarget.productId === pin.productId;
+                        return (
+                          <div
+                            key={pin.productId}
+                            style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
+                            className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full border-2 flex items-center justify-center transition ${
+                              isTarget
+                                ? "bg-[#C9A96E] border-white scale-125 shadow-[0_0_14px_rgba(201,169,110,0.95)]"
+                                : "bg-[#0B0B0D]/80 border-[#C9A96E]"
+                            }`}
+                          >
+                            <span className="w-2 h-2 rounded-full bg-[#C9A96E]" />
+                          </div>
+                        );
+                      })}
                   </div>
 
                   {isPinningHere && (
-                    <div className="text-[11px] text-[#C9A96E] bg-[#C9A96E]/10 border border-[#C9A96E]/35 rounded-xl px-3 py-1.5 text-center">
-                      اضغط فوق المكان المطلوب في صورة المانيكان لوضع الدبوس
+                    <div className="text-[11px] text-[#C9A96E] bg-[#C9A96E]/15 border border-[#C9A96E]/45 rounded-xl px-3 py-2 text-center font-semibold">
+                      اضغط الآن فوق مكان القطعة داخل الصورة لتثبيت النقطة الذهبية
                     </div>
                   )}
 
@@ -339,8 +322,8 @@ export default function LookbookAdminPanel({
                       {isUploading
                         ? "جاري الرفع..."
                         : look.imageUrl
-                        ? "تغيير صورة المانيكان"
-                        : "رفع صورة المانيكان"}
+                        ? "تغيير صورة Flat-Lay"
+                        : "رفع صورة Flat-Lay"}
                       <input
                         type="file"
                         accept="image/*"
@@ -357,8 +340,12 @@ export default function LookbookAdminPanel({
                       <button
                         type="button"
                         onClick={() => {
-                          const next = updateLook(look.id, (l) => ({ ...l, imageUrl: "" }));
-                          void onSaveLooks(next, "تمت إزالة صورة المانيكان");
+                          const next = updateLook(look.id, (l) => ({
+                            ...l,
+                            imageUrl: "",
+                            visible: false
+                          }));
+                          void onSaveLooks(next, "تم مسح صورة الإطلالة");
                         }}
                         className="px-3 py-2 rounded-xl bg-white/5 hover:bg-red-500/20 text-[#F4EFE6]/70 hover:text-red-300 border border-white/10 text-xs"
                       >
@@ -368,14 +355,20 @@ export default function LookbookAdminPanel({
                   </div>
                 </div>
 
-                {/* Right: Category Pickers + Linked Pieces + Smart Prompt Helper */}
+                {/* Right: Category & Product Tagging + Prompt Helper */}
                 <div className="space-y-4">
-                  {/* Dynamic Store Categories Buttons */}
                   <div>
                     <div className="text-[11px] font-bold text-[#C9A96E] mb-2">
-                      إضافة قطعة من تصنيفات متجرك:
+                      اختر قطعة من متجرك لربطها بالصورة:
                     </div>
                     <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPicker({ lookId: look.id, category: "__ALL__" })}
+                        className="px-3.5 py-1.5 rounded-full bg-[#C9A96E]/15 border border-[#C9A96E]/45 text-xs text-[#C9A96E] font-bold hover:bg-[#C9A96E] hover:text-[#0B0B0D] transition"
+                      >
+                        + كل المنتجات
+                      </button>
                       {allCategories.map((cat) => (
                         <button
                           key={cat}
@@ -393,20 +386,20 @@ export default function LookbookAdminPanel({
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2">
                       <span className="text-[11px] font-bold text-[#F4EFE6]/75">
-                        القطع المرتبطة بهذا المانيكان ({look.items.length})
+                        القطع المرتبطة بهذه الإطلالة ({look.items.length})
                       </span>
                       <button
                         type="button"
-                        onClick={() => copyStylingPrompt(look)}
+                        onClick={() => copyFlatLayPrompt(look)}
                         className="px-3 py-1 rounded-full bg-[#C9A96E]/15 border border-[#C9A96E]/35 text-[#C9A96E] text-[11px] font-bold hover:bg-[#C9A96E]/25 transition"
                       >
-                        {copiedId === look.id ? "✓ تم نسخ البرومبت" : "نسخ برومبت التلبيس"}
+                        {copiedId === look.id ? "✓ تم نسخ البرومبت" : "نسخ برومبت Flat-Lay"}
                       </button>
                     </div>
 
                     {look.items.length === 0 ? (
                       <div className="rounded-2xl border border-dashed border-white/15 bg-[#0E0E12]/60 p-4 text-center text-xs text-[#F4EFE6]/45">
-                        اضغط على أي تصنيف فوق (+ T-Shirts، + Jackets، + Pants...) لاختيار القطع وإلباسها لهذا المانيكان.
+                        اضغط على `+ كل المنتجات` أو أي تصنيف فوق، اختر المنتج، وبعدها اضغط فوق مكانه في صورة الـ Flat-Lay.
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -448,9 +441,9 @@ export default function LookbookAdminPanel({
                                         : { lookId: look.id, productId: pin.productId }
                                     )
                                   }
-                                  className="mt-1 text-[10px] text-[#C9A96E] hover:underline"
+                                  className="mt-1 text-[10px] text-[#C9A96E] hover:underline font-semibold"
                                 >
-                                  {isSelectedPin ? "إلغاء الضبط" : `ضبط الدبوس (${pin.x}%, ${pin.y}%)`}
+                                  {isSelectedPin ? "إلغاء التحريك" : `تغيير مكان النقطة (${pin.x}%, ${pin.y}%)`}
                                 </button>
                               </div>
                               <button
@@ -473,16 +466,7 @@ export default function LookbookAdminPanel({
         })}
       </div>
 
-      {/* Bottom Add Button */}
-      <button
-        type="button"
-        onClick={handleAddLook}
-        className="w-full py-3.5 rounded-2xl border border-dashed border-[#C9A96E]/45 bg-[#141418] text-[#C9A96E] text-sm font-bold hover:bg-[#C9A96E]/10 transition"
-      >
-        + إضافة مانيكان جديد ({looks.length + 1})
-      </button>
-
-      {/* Product Picker Modal by Category */}
+      {/* Product Picker Modal */}
       {picker && (
         <div
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
@@ -494,8 +478,10 @@ export default function LookbookAdminPanel({
           >
             <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between">
               <div>
-                <div className="text-[11px] text-[#C9A96E]">اختيار قطعة من تصنيف</div>
-                <h3 className="text-base font-bold text-[#F4EFE6]">{picker.category}</h3>
+                <div className="text-[11px] text-[#C9A96E]">اختيار قطعة لربطها بالصورة</div>
+                <h3 className="text-base font-bold text-[#F4EFE6]">
+                  {picker.category === "__ALL__" ? "كل منتجات المتجر" : picker.category}
+                </h3>
               </div>
               <button
                 type="button"
@@ -509,14 +495,20 @@ export default function LookbookAdminPanel({
             <div className="p-4 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-3">
               {pickerProducts.length === 0 ? (
                 <div className="col-span-full py-10 text-center text-xs text-[#F4EFE6]/50">
-                  لا توجد منتجات في تصنيف «{picker.category}» حالياً.
+                  لا توجد منتجات في هذا التصنيف حالياً.
                 </div>
               ) : (
                 pickerProducts.map((p) => (
                   <button
                     key={p.id}
                     type="button"
-                    onClick={() => handleSelectProduct(picker.lookId, picker.category, p)}
+                    onClick={() =>
+                      handleSelectProduct(
+                        picker.lookId,
+                        picker.category === "__ALL__" ? p.category : picker.category,
+                        p
+                      )
+                    }
                     className="group rounded-2xl bg-[#0E0E12] border border-white/10 hover:border-[#C9A96E] p-2 text-start transition"
                   >
                     {p.images?.[0] ? (

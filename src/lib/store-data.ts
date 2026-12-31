@@ -264,7 +264,7 @@ export function normalizeLookbook(raw: unknown): LookbookItem[] {
 
     const pins: LookbookPin[] = Array.isArray(obj.items)
       ? obj.items
-          .filter((p): boolean => Boolean(p && typeof p === "object" && typeof (p as LookbookPin).productId === "string"))
+          .filter((p): boolean => Boolean(p && typeof p === "object" && typeof (p as Partial<LookbookPin>).productId === "string"))
           .map((p) => ({
             productId: String(p.productId).trim(),
             category: typeof p.category === "string" ? p.category.trim() : "",
