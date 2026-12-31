@@ -309,3 +309,42 @@ export async function writeLookbook(looks: LookbookItem[]): Promise<void> {
     });
   if (error) throw new Error(error.message);
 }
+
+export interface LookbookConfig {
+  looks: LookbookItem[];
+  rotationHours: number;
+  rotationStep: number;
+}
+
+export async function readLookbookConfig(): Promise<LookbookConfig> {
+  try {
+    const { data, error } = await supabaseAdmin.storage
+      .from("product-images")
+      .download(LOOKBOOK_FILE);
+    if (error || !data) {
+      return { looks: createDefaultLookbook(), rotationHours: 6, rotationStep: 6 };
+    }
+    const parsed = JSON.parse(await data.text());
+    const looks = normalizeLookbook(parsed?.looks ?? parsed);
+    const rotationHours = Math.min(72, Math.max(1, Math.round(Number(parsed?.rotationHours) || 6)));
+    const rotationStep = Math.min(10, Math.max(1, Math.round(Number(parsed?.rotationStep) || 6)));
+    return { looks, rotationHours, rotationStep };
+  } catch {
+    return { looks: createDefaultLookbook(), rotationHours: 6, rotationStep: 6 };
+  }
+}
+
+export async function writeLookbookConfig(cfg: LookbookConfig): Promise<void> {
+  const clean: LookbookConfig = {
+    looks: normalizeLookbook(cfg.looks),
+    rotationHours: Math.min(72, Math.max(1, Math.round(Number(cfg.rotationHours) || 6))),
+    rotationStep: Math.min(10, Math.max(1, Math.round(Number(cfg.rotationStep) || 6)))
+  };
+  const { error } = await supabaseAdmin.storage
+    .from("product-images")
+    .upload(LOOKBOOK_FILE, JSON.stringify(clean), {
+      contentType: "application/json",
+      upsert: true
+    });
+  if (error) throw new Error(error.message);
+}

@@ -26,7 +26,7 @@ html {
 .animate-marquee {
   display: flex;
   width: max-content;
-  animation: marqueeScroll 26s linear infinite;
+  animation: marqueeScroll 46s linear infinite;
 }
 
 @keyframes fadeUpSoft {
@@ -467,4 +467,13 @@ html {
 .animate-crystal-sheen-amber {
   background: linear-gradient(180deg, transparent 0%, rgba(245,158,11,0.20) 50%, transparent 100%);
   animation: crystalSheen 7.0s ease-in-out infinite;
+}
+
+/* Velvety Matte Obsidian Atelier Surface (eliminates gradient banding rings) */
+.atelier-surface {
+  background-color: #070709;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(201, 169, 110, 0.065), transparent 65%),
+    radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.018) 1px, transparent 0);
+  background-size: 100% 100%, 4px 4px;
 }

@@ -167,6 +167,7 @@ export default function HomePage() {
 
   const [limitedMap, setLimitedMap] = useState<Record<string, { enabled: boolean; count: number }>>({});
   const [lookbook, setLookbook] = useState<LookbookItem[]>([]);
+  const [lbRotation, setLbRotation] = useState<{ hours: number; step: number }>({ hours: 6, step: 6 });
   const [notifyTarget, setNotifyTarget] = useState<Product | null>(null);
   const [notifyEmail, setNotifyEmail] = useState("");
   const [notifySaving, setNotifySaving] = useState(false);
@@ -241,6 +242,10 @@ export default function HomePage() {
       }
       if (lb && Array.isArray(lb.looks)) {
         setLookbook(lb.looks);
+        setLbRotation({
+          hours: Number(lb.rotationHours) || 6,
+          step: Number(lb.rotationStep) || 6
+        });
       }
       setLoading(false);
     });
@@ -984,7 +989,7 @@ export default function HomePage() {
   const freeProgress = freeThreshold > 0 ? Math.min(100, Math.round((cartSubtotal / freeThreshold) * 100)) : 0;
 
   return (
-    <div dir={curLangObj.dir} className="min-h-screen bg-[#0B0B0D] text-[#F4EFE6]">
+    <div dir={curLangObj.dir} className="min-h-screen bg-[#070709] text-[#F4EFE6]">
       {flyingItem && (
         <div
           style={{
@@ -1145,7 +1150,7 @@ export default function HomePage() {
       )}
 
       <div className="bg-[#121216] border-b border-[#C9A96E]/15 overflow-hidden py-2" dir="ltr">
-        <div className="animate-marquee text-[11px] font-medium tracking-wider text-[#C9A96E]/90 whitespace-nowrap">
+        <div className="animate-marquee text-[10px] font-normal tracking-[0.28em] text-[#C9A96E]/75 uppercase whitespace-nowrap font-[family-name:var(--font-sans-lux)]">
           <span className="mx-7">{t.marquee}</span>
           <span className="mx-7">{t.marquee}</span>
           <span className="mx-7">{t.marquee}</span>
@@ -1211,7 +1216,6 @@ export default function HomePage() {
               href="/track"
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#141418] border border-white/10 text-[10px] font-medium text-[#F4EFE6]/80 whitespace-nowrap"
             >
-              <span>📦</span>
               <span>{t.trackOrderNav}</span>
             </a>
 
@@ -1260,8 +1264,7 @@ export default function HomePage() {
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#141418] border border-[#C9A96E]/35 text-[10px] font-bold text-[#C9A96E] font-[family-name:var(--font-sans-lux)]"
               >
-                <span aria-hidden="true">🌐</span>
-                <span>{curLangObj.short}</span>
+                                <span>{curLangObj.short}</span>
                 <span className="text-[8px] opacity-75">▾</span>
               </button>
               {langOpen && (
@@ -1335,7 +1338,6 @@ export default function HomePage() {
               href="/track"
               className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#141418] border border-white/10 text-xs font-medium text-[#F4EFE6]/80 hover:border-[#C9A96E]/40 hover:text-[#C9A96E] transition"
             >
-              <span>📦</span>
               <span>{t.trackOrderNav}</span>
             </a>
           </div>
@@ -1402,8 +1404,7 @@ export default function HomePage() {
                 }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#141418] border border-[#C9A96E]/35 text-[11px] font-bold text-[#C9A96E] hover:bg-[#C9A96E]/15 transition font-[family-name:var(--font-sans-lux)]"
               >
-                <span aria-hidden="true">🌐</span>
-                <span>{curLangObj.short}</span>
+                                <span>{curLangObj.short}</span>
                 <span className="text-[9px] opacity-75">▾</span>
               </button>
 
@@ -1440,62 +1441,58 @@ export default function HomePage() {
         </div>
       </header>
 
-      {/* Luxury Editorial Hero + 4 Seasonal Glass Mannequins Showcase */}
-      <section className="relative flex flex-col items-center justify-center overflow-hidden border-b border-white/5 px-4 pt-12 pb-8 sm:pt-16 sm:pb-10">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_rgba(201,169,110,0.14)_0%,_rgba(11,11,13,1)_70%)] pointer-events-none" />
+      {/* Haute-Couture Atelier Obsidian Hero + Flat-Lay Lookbook */}
+      <section className="atelier-surface relative flex flex-col items-center justify-center overflow-hidden border-b border-[#C9A96E]/15 px-4 pt-12 pb-12 sm:pt-16 sm:pb-14">
         <img
           src="/logo.webp"
           alt=""
           aria-hidden="true"
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-72 sm:w-96 lg:w-[460px] opacity-[0.045] pointer-events-none select-none"
+          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-72 sm:w-96 lg:w-[460px] opacity-[0.025] pointer-events-none select-none"
         />
 
-        <div className="relative z-10 w-full max-w-5xl mx-auto text-center space-y-5">
+        <div className="relative z-10 w-full max-w-6xl mx-auto text-center">
           <div className="space-y-1.5" dir="ltr">
             <div className="animate-swoosh-left flex items-center justify-center">
               <img
                 src="/logo.webp"
                 alt="C"
-                className="w-12 h-12 sm:w-16 sm:h-16 lg:w-20 lg:h-20 object-contain -mr-1 sm:-mr-1.5 drop-shadow-[0_0_24px_rgba(201,169,110,0.5)]"
+                className="w-11 h-11 sm:w-14 sm:h-14 lg:w-16 lg:h-16 object-contain -mr-1 sm:-mr-1.5 opacity-95"
               />
-              <span className="text-5xl sm:text-7xl lg:text-8xl font-semibold tracking-[0.22em] text-[#F4EFE6] uppercase font-[family-name:var(--font-serif-lux)]">
+              <span className="text-5xl sm:text-7xl lg:text-[84px] font-light tracking-[0.28em] text-[#F4EFE6] uppercase font-[family-name:var(--font-serif-lux)]">
                 LOTHY
               </span>
             </div>
-            <div className="animate-swoosh-right">
-              <span className="inline-block text-xs sm:text-sm lg:text-base font-semibold tracking-[0.58em] text-[#C9A96E] uppercase font-[family-name:var(--font-serif-lux)]">
-                STORE
+            <div className="animate-swoosh-right flex items-center justify-center gap-4">
+              <span className="h-px w-8 sm:w-12 bg-[#C9A96E]/40" />
+              <span className="inline-block text-[11px] sm:text-xs font-normal tracking-[0.62em] text-[#C9A96E] uppercase font-[family-name:var(--font-serif-lux)]">
+                ATELIER
               </span>
+              <span className="h-px w-8 sm:w-12 bg-[#C9A96E]/40" />
             </div>
           </div>
 
-          <div className="animate-appear-void space-y-3 pt-1">
-            <h1 className="text-2xl sm:text-4xl lg:text-5xl font-bold text-[#F4EFE6]/95 leading-snug">
+          <div className="animate-appear-void space-y-4 pt-6 sm:pt-8">
+            <h1 className="text-2xl sm:text-4xl lg:text-[44px] font-light tracking-[0.04em] text-[#F4EFE6] font-[family-name:var(--font-serif-lux)] leading-tight">
               {t.heroTitle}
             </h1>
-            <p className="text-xs sm:text-sm lg:text-base text-[#F4EFE6]/60 max-w-lg mx-auto leading-relaxed">
+            <p className="text-xs sm:text-sm text-[#F4EFE6]/55 max-w-md mx-auto leading-relaxed font-light">
               {t.heroSubtitle}
             </p>
-            <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+            <div className="pt-2 flex items-center justify-center">
               <a
                 href="#collection"
-                className="inline-flex items-center gap-2.5 px-7 py-3 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-xs sm:text-sm font-bold tracking-wide shadow-[0_12px_32px_rgba(201,169,110,0.28)] hover:bg-[#d8ba82] active:scale-[0.98] transition"
+                className="inline-flex items-center gap-3 px-8 py-3 rounded-[2px] bg-[#C9A96E] text-[#070709] text-[11px] uppercase tracking-[0.26em] font-semibold hover:bg-[#d8ba82] transition font-[family-name:var(--font-sans-lux)]"
               >
                 <span>{t.heroCta}</span>
                 <span aria-hidden="true">↓</span>
               </a>
-              <a
-                href="/track"
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#141418]/90 border border-[#C9A96E]/35 text-[#C9A96E] text-xs sm:text-sm font-bold hover:bg-[#C9A96E]/15 transition"
-              >
-                <span>📦</span>
-                <span>{t.trackOrderNav}</span>
-              </a>
             </div>
 
-            {/* Interactive Lookbook Carousel (Try the Look) */}
+            {/* Architectural Flat-Lay Lookbook Carousel */}
             <LookbookCarousel
               looks={lookbook}
+              rotationHours={lbRotation.hours}
+              rotationStep={lbRotation.step}
               products={products}
               formatMoney={formatMoney}
               onOpenProduct={(p) => openProduct(p as Product)}
@@ -1736,7 +1733,7 @@ export default function HomePage() {
             href="/track"
             className="inline-block text-xs text-[#C9A96E]/85 hover:text-[#C9A96E] underline underline-offset-4"
           >
-            📦 {t.trackOrderNav}
+            {t.trackOrderNav}
           </a>
         </div>
       </footer>
@@ -2063,7 +2060,7 @@ ${getProductShareUrl(selected)}`
                       href={`/track?code=${encodeURIComponent(orderDone.code)}`}
                       className="px-5 py-2.5 rounded-full bg-[#1A1A20] border border-[#C9A96E]/45 text-[#C9A96E] text-xs font-bold"
                     >
-                      📦 {t.trackOrderNav}
+                      {t.trackOrderNav}
                     </a>
                     <button
                       onClick={() => setSelected(null)}
@@ -2345,7 +2342,7 @@ ${getProductShareUrl(selected)}`
                     href={`/track?code=${encodeURIComponent(orderDone.code)}`}
                     className="px-5 py-2.5 rounded-full bg-[#1A1A20] border border-[#C9A96E]/45 text-[#C9A96E] text-xs font-bold"
                   >
-                    📦 {t.trackOrderNav}
+                    {t.trackOrderNav}
                   </a>
                   <button
                     onClick={() => setCartOpen(false)}

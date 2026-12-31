@@ -170,6 +170,8 @@ export default function AdminPage() {
   const [savingLimitedId, setSavingLimitedId] = useState<string | null>(null);
   const [lookbook, setLookbook] = useState<LookbookItem[]>([]);
   const [savingLookbook, setSavingLookbook] = useState(false);
+  const [lbRotationHours, setLbRotationHours] = useState(6);
+  const [lbRotationStep, setLbRotationStep] = useState(6);
   const [uploadingProdImgId, setUploadingProdImgId] = useState<string | null>(null);
 
   const [cfg, setCfg] = useState<SiteConfig>(DEFAULT_CFG);
@@ -271,6 +273,8 @@ export default function AdminPage() {
     if (lbRes.ok) {
       const lb = await lbRes.json();
       if (Array.isArray(lb?.looks)) setLookbook(lb.looks);
+      if (lb?.rotationHours) setLbRotationHours(Number(lb.rotationHours) || 6);
+      if (lb?.rotationStep) setLbRotationStep(Number(lb.rotationStep) || 6);
     }
   }
 
@@ -660,17 +664,27 @@ export default function AdminPage() {
     }
   }
 
-  async function saveLookbook(next: LookbookItem[], message?: string) {
+  async function saveLookbook(
+    next: LookbookItem[],
+    message?: string,
+    opts?: { rotationHours?: number; rotationStep?: number }
+  ) {
     setSavingLookbook(true);
     try {
       const res = await fetch("/api/lookbook", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ looks: next })
+        body: JSON.stringify({
+          looks: next,
+          rotationHours: opts?.rotationHours ?? lbRotationHours,
+          rotationStep: opts?.rotationStep ?? lbRotationStep
+        })
       });
       if (!res.ok) throw new Error("Failed");
       const data = await res.json();
       if (Array.isArray(data?.looks)) setLookbook(data.looks);
+      if (data?.rotationHours) setLbRotationHours(Number(data.rotationHours) || 6);
+      if (data?.rotationStep) setLbRotationStep(Number(data.rotationStep) || 6);
       if (message) {
         setToast(message);
         setTimeout(() => setToast(""), 2600);
@@ -986,7 +1000,7 @@ export default function AdminPage() {
             { id: "vip", label: `عملاء VIP (${vipList.length})` },
             { id: "storefront", label: "الأقسام" },
             { id: "settings", label: "التوصيل والدفع والعملات" },
-            { id: "lookbook", label: "الإطلالات (10)" }
+            { id: "lookbook", label: `الإطلالات (${lookbook.length})` }
           ].map((t) => (
             <button
               key={t.id}
@@ -2412,7 +2426,13 @@ export default function AdminPage() {
         {tab === "lookbook" && (
           <LookbookAdminPanel
             looks={lookbook}
+            rotationHours={lbRotationHours}
+            rotationStep={lbRotationStep}
             onChangeLooks={setLookbook}
+            onChangeRotation={(h, s) => {
+              setLbRotationHours(h);
+              setLbRotationStep(s);
+            }}
             onSaveLooks={saveLookbook}
             saving={savingLookbook}
             products={products}

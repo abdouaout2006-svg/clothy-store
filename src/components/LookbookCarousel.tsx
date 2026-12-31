@@ -29,6 +29,8 @@ export interface LookbookProduct {
 
 interface Props {
   looks: LookbookItem[];
+  rotationHours?: number;
+  rotationStep?: number;
   products: LookbookProduct[];
   formatMoney: (dzdAmount: number, productId?: string) => string;
   onOpenProduct: (product: LookbookProduct) => void;
@@ -42,8 +44,16 @@ interface Props {
   };
 }
 
+const MAX_DISPLAY = 10;
+
+function cleanLookTitle(title: string): string {
+  return String(title || "").replace(/^\s*\d+\s*[-—:·.]?\s*/, "").trim() || title;
+}
+
 export default function LookbookCarousel({
   looks,
+  rotationHours = 6,
+  rotationStep = 6,
   products,
   formatMoney,
   onOpenProduct,
@@ -56,12 +66,20 @@ export default function LookbookCarousel({
     return m;
   }, [products]);
 
+  // Auto-rotate up to 10 visible looks from an unlimited library every `rotationHours` hours
   const visibleLooks = useMemo(() => {
-    const filtered = (looks || [])
-      .slice(0, 10)
-      .filter((l) => l && l.visible && Boolean(l.imageUrl));
-    return filtered;
-  }, [looks]);
+    const pool = (looks || []).filter((l) => l && l.visible && Boolean(l.imageUrl));
+    if (pool.length <= MAX_DISPLAY) return pool;
+    const hours = Math.max(1, Number(rotationHours) || 6);
+    const step = Math.max(1, Math.min(MAX_DISPLAY, Number(rotationStep) || 6));
+    const bucket = Math.floor(Date.now() / (hours * 3600 * 1000));
+    const start = (bucket * step) % pool.length;
+    const selected: LookbookItem[] = [];
+    for (let i = 0; i < MAX_DISPLAY; i++) {
+      selected.push(pool[(start + i) % pool.length]);
+    }
+    return selected;
+  }, [looks, rotationHours, rotationStep]);
 
   const [activeIdx, setActiveIdx] = useState(0);
   const [hoverPinId, setHoverPinId] = useState<string | null>(null);
@@ -125,30 +143,30 @@ export default function LookbookCarousel({
     return diff;
   }
 
-  const eyebrowText = labels?.eyebrow || (isRtl ? "تنسيقات CLOTHY" : "Editorial Lookbook");
+  const eyebrowText = labels?.eyebrow || (isRtl ? "تنسيقات CLOTHY" : "ATELIER LOOKBOOK");
   const hintText =
     labels?.hint ||
     (isRtl
-      ? "اسحب لاستعراض الإطلالات واضغط على النقاط الذهبية فوق أي قطعة للطلب مباشرة."
-      : "Swipe to browse outfits. Tap a gold pin on any piece to order directly.");
-  const shopLookText = labels?.shopLook || (isRtl ? "تسوق الإطلالة" : "Shop the Look");
-  const totalText = labels?.total || (isRtl ? "إجمالي الإطلالة" : "Look Total");
+      ? "اسحب لاستعراض الإطلالات واضغط على النقاط الذهبية فوق أي قطعة."
+      : "Swipe to browse. Select a point to inspect the piece.");
+  const shopLookText = labels?.shopLook || (isRtl ? "تسوق الإطلالة" : "SHOP THE LOOK");
+  const totalText = labels?.total || (isRtl ? "إجمالي الإطلالة" : "LOOK TOTAL");
 
   return (
-    <div className="relative w-full max-w-[1280px] mx-auto mt-7 sm:mt-9 select-none">
-      {/* Subtle Top Editorial Header */}
-      <div className="text-center mb-4 sm:mb-5 px-4">
-        <div className="inline-flex items-center gap-2 text-[10px] sm:text-xs uppercase tracking-[0.28em] text-[#C9A96E]/90 font-semibold">
-          <span className="h-px w-6 bg-[#C9A96E]/50" />
+    <div className="relative w-full max-w-[1280px] mx-auto mt-10 sm:mt-12 select-none">
+      {/* Minimal Editorial Eyebrow */}
+      <div className="text-center mb-5 sm:mb-6 px-4">
+        <div className="inline-flex items-center gap-3 text-[10px] uppercase tracking-[0.34em] text-[#C9A96E]/85 font-[family-name:var(--font-sans-lux)]">
+          <span className="h-px w-8 bg-[#C9A96E]/35" />
           <span>{eyebrowText}</span>
-          <span className="h-px w-6 bg-[#C9A96E]/50" />
+          <span className="h-px w-8 bg-[#C9A96E]/35" />
         </div>
-        <p className="mt-1.5 text-[11px] sm:text-xs text-[#F4EFE6]/55">{hintText}</p>
+        <p className="mt-2 text-[11px] text-[#F4EFE6]/45 tracking-wide">{hintText}</p>
       </div>
 
-      {/* Editorial Flat-Lay Stage */}
+      {/* Architectural Gallery Stage */}
       <div
-        className="relative h-[340px] sm:h-[420px] lg:h-[460px] w-full overflow-hidden touch-pan-y cursor-grab active:cursor-grabbing"
+        className="relative h-[340px] sm:h-[420px] lg:h-[465px] w-full overflow-hidden touch-pan-y cursor-grab active:cursor-grabbing"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -156,20 +174,14 @@ export default function LookbookCarousel({
           dragStartX.current = null;
         }}
       >
-        {/* Warm ambient radial glow */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[320px] sm:w-[460px] h-[320px] sm:h-[420px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(201,169,110,0.16)_0%,rgba(201,169,110,0.03)_50%,transparent_75%)]"
-        />
-
-        {/* Navigation Arrows */}
+        {/* Minimal Hairline Side Arrows */}
         {visibleLooks.length > 1 && (
           <>
             <button
               type="button"
               onClick={goPrev}
               aria-label="Previous outfit"
-              className="hidden sm:flex items-center justify-center absolute left-2 lg:left-6 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-[#141418]/85 border border-[#C9A96E]/35 text-[#F4EFE6] hover:bg-[#C9A96E] hover:text-[#0B0B0D] transition backdrop-blur-md"
+              className="hidden sm:flex items-center justify-center absolute left-2 lg:left-6 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-[2px] bg-[#0B0B0E]/80 border border-[#C9A96E]/25 text-[#F4EFE6]/80 hover:border-[#C9A96E] hover:text-[#C9A96E] transition"
             >
               ‹
             </button>
@@ -177,14 +189,14 @@ export default function LookbookCarousel({
               type="button"
               onClick={goNext}
               aria-label="Next outfit"
-              className="hidden sm:flex items-center justify-center absolute right-2 lg:right-6 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-[#141418]/85 border border-[#C9A96E]/35 text-[#F4EFE6] hover:bg-[#C9A96E] hover:text-[#0B0B0D] transition backdrop-blur-md"
+              className="hidden sm:flex items-center justify-center absolute right-2 lg:right-6 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-[2px] bg-[#0B0B0E]/80 border border-[#C9A96E]/25 text-[#F4EFE6]/80 hover:border-[#C9A96E] hover:text-[#C9A96E] transition"
             >
               ›
             </button>
           </>
         )}
 
-        {/* Horizontal Flat-Lay Cards */}
+        {/* Sharp Architectural Flat-Lay Cards */}
         {visibleLooks.map((look, idx) => {
           const offset = getRelativeOffset(idx);
           const absOff = Math.abs(offset);
@@ -195,14 +207,14 @@ export default function LookbookCarousel({
             offset === 0
               ? 0
               : offset === -1
-              ? -106
+              ? -108
               : offset === 1
-              ? 106
+              ? 108
               : offset === -2
-              ? -198
-              : 198;
-          const scale = isCenter ? 1 : absOff === 1 ? 0.82 : 0.66;
-          const opacity = isCenter ? 1 : absOff === 1 ? 0.52 : 0.2;
+              ? -202
+              : 202;
+          const scale = isCenter ? 1 : absOff === 1 ? 0.8 : 0.64;
+          const opacity = isCenter ? 1 : absOff === 1 ? 0.42 : 0.16;
           const zIndex = isCenter ? 20 : absOff === 1 ? 10 : 5;
           const blurClass = isCenter ? "" : absOff === 1 ? "blur-[0.6px]" : "blur-[1.5px]";
 
@@ -224,13 +236,23 @@ export default function LookbookCarousel({
                   setActiveIdx(idx);
                 }
               }}
-              className={`absolute left-1/2 top-1/2 w-[275px] sm:w-[345px] lg:w-[390px] aspect-[4/4] rounded-[28px] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+              className={`absolute left-1/2 top-1/2 w-[275px] sm:w-[345px] lg:w-[392px] aspect-square rounded-[2px] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
                 isCenter
-                  ? "p-[5px] bg-[#0B0B0D] border border-[#C9A96E]/75 shadow-[0_24px_60px_rgba(0,0,0,0.85),0_0_28px_rgba(201,169,110,0.18)] cursor-default"
-                  : "border border-white/10 shadow-[0_18px_40px_rgba(0,0,0,0.75)] cursor-pointer hover:opacity-80"
+                  ? "p-2 bg-[#0B0B0E] border border-[#C9A96E]/35 shadow-[0_32px_70px_rgba(0,0,0,0.9)] cursor-default"
+                  : "border border-white/10 shadow-[0_18px_40px_rgba(0,0,0,0.8)] cursor-pointer hover:opacity-75"
               }`}
             >
-              <div className="relative w-full h-full rounded-[22px] overflow-hidden bg-[#141418]">
+              {/* Delicate Palace L-Corner Gold Accents on Center Card */}
+              {isCenter && (
+                <>
+                  <span aria-hidden="true" className="pointer-events-none absolute -top-px -left-px w-4 h-4 border-t border-l border-[#C9A96E]" />
+                  <span aria-hidden="true" className="pointer-events-none absolute -top-px -right-px w-4 h-4 border-t border-r border-[#C9A96E]" />
+                  <span aria-hidden="true" className="pointer-events-none absolute -bottom-px -left-px w-4 h-4 border-b border-l border-[#C9A96E]" />
+                  <span aria-hidden="true" className="pointer-events-none absolute -bottom-px -right-px w-4 h-4 border-b border-r border-[#C9A96E]" />
+                </>
+              )}
+
+              <div className="relative w-full h-full rounded-[1px] overflow-hidden bg-[#121216]">
                 <img
                   src={look.imageUrl}
                   alt={look.title}
@@ -238,13 +260,7 @@ export default function LookbookCarousel({
                   className={`w-full h-full object-cover transition-all duration-500 ${blurClass}`}
                 />
 
-                {/* Soft vignette */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_58%,rgba(11,11,13,0.28)_100%)]"
-                />
-
-                {/* Shoppable Gold Pins directly on the garments */}
+                {/* Micro Shoppable Gold Pins (tiny, refined, generous invisible tap target) */}
                 {isCenter &&
                   lookPins.map((pin) => {
                     const p = productMap.get(pin.productId);
@@ -268,25 +284,27 @@ export default function LookbookCarousel({
                             onOpenProduct(p);
                           }}
                           aria-label={p.name}
-                          className="group relative flex items-center justify-center w-8 h-8 rounded-full bg-[#0B0B0D]/75 border border-[#C9A96E] shadow-[0_0_20px_rgba(201,169,110,0.65)] hover:scale-115 active:scale-95 transition backdrop-blur-sm"
+                          className="group relative flex items-center justify-center w-9 h-9 rounded-full cursor-pointer"
                         >
-                          <span className="absolute inset-0 rounded-full border border-[#C9A96E]/70 animate-ping opacity-45" />
-                          <span className="w-3 h-3 rounded-full bg-[#C9A96E] group-hover:bg-[#F4EFE6] transition" />
+                          <span className="relative flex items-center justify-center w-4 h-4 rounded-full bg-[#070709]/45 border border-[#C9A96E]/90 shadow-[0_2px_10px_rgba(0,0,0,0.55)] group-hover:scale-125 group-hover:bg-[#070709]/75 transition">
+                            <span className="absolute inset-0 rounded-full border border-[#C9A96E]/60 animate-ping opacity-35" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#C9A96E] group-hover:bg-[#F4EFE6] transition" />
+                          </span>
                         </button>
 
-                        {/* Hover Product Tooltip */}
+                        {/* Architectural Hover Product Tooltip */}
                         <div
-                          className={`pointer-events-none absolute top-1/2 -translate-y-1/2 whitespace-nowrap px-2.5 py-1.5 rounded-xl bg-[#0B0B0D]/95 border border-[#C9A96E]/55 shadow-2xl backdrop-blur-md transition-all duration-200 ${
-                            tooltipLeft ? "right-10" : "left-10"
+                          className={`pointer-events-none absolute top-1/2 -translate-y-1/2 whitespace-nowrap px-3 py-1.5 rounded-[2px] bg-[#070709]/95 border border-[#C9A96E]/45 shadow-2xl transition-all duration-200 ${
+                            tooltipLeft ? "right-9" : "left-9"
                           } ${isHovered ? "opacity-100 scale-100" : "opacity-0 scale-95 hidden sm:block"}`}
                         >
                           <div
-                            className="text-[11px] font-bold text-[#F4EFE6] leading-tight max-w-[145px] truncate"
+                            className="text-[11px] font-medium text-[#F4EFE6] leading-tight max-w-[155px] truncate"
                             dir="auto"
                           >
                             {p.name}
                           </div>
-                          <div className="text-[10px] font-semibold text-[#C9A96E] mt-0.5">
+                          <div className="text-[10px] tracking-wider text-[#C9A96E] mt-0.5 font-[family-name:var(--font-sans-lux)]">
                             {formatMoney(p.price, p.id)}
                           </div>
                         </div>
@@ -299,24 +317,27 @@ export default function LookbookCarousel({
         })}
       </div>
 
-      {/* Bottom Title + Numbered Progress Tabs + Shop the Look + Thumbnail Chips */}
-      <div className="mt-2 px-4 flex flex-col items-center gap-2.5">
-        <div className="flex items-baseline gap-2 text-center">
-          <span className="text-xs font-mono font-bold text-[#C9A96E]">
+      {/* Bottom Title + Hairline Index + Sharp Shop Button + Thumbnail Strip */}
+      <div className="mt-4 px-4 flex flex-col items-center gap-3">
+        <div className="flex items-baseline gap-2.5 text-center">
+          <span className="text-[11px] tracking-[0.2em] text-[#C9A96E] font-[family-name:var(--font-sans-lux)]">
             {String(safeIdx + 1).padStart(2, "0")}
           </span>
-          <span className="text-[#F4EFE6]/35">—</span>
-          <span className="text-sm sm:text-base font-serif text-[#F4EFE6]" dir="auto">
-            {activeLook?.title}
+          <span className="w-4 h-px bg-[#C9A96E]/40 self-center" />
+          <span
+            className="text-base sm:text-lg font-light tracking-[0.06em] text-[#F4EFE6] font-[family-name:var(--font-serif-lux)]"
+            dir="auto"
+          >
+            {cleanLookTitle(activeLook?.title || "")}
           </span>
         </div>
         {activeLook?.subtitle && (
-          <div className="text-[11px] text-[#F4EFE6]/50 -mt-1.5">{activeLook.subtitle}</div>
+          <div className="text-[11px] text-[#F4EFE6]/45 -mt-2">{activeLook.subtitle}</div>
         )}
 
-        {/* Numbered Tabs (up to 10) */}
+        {/* Hairline Numbered Tabs */}
         {visibleLooks.length > 1 && (
-          <div className="flex items-center justify-center gap-2 overflow-x-auto no-scrollbar max-w-full py-0.5">
+          <div className="flex items-center justify-center gap-2.5 overflow-x-auto no-scrollbar max-w-full py-0.5">
             {visibleLooks.map((l, idx) => {
               const isActive = idx === safeIdx;
               return (
@@ -328,15 +349,15 @@ export default function LookbookCarousel({
                     setActiveIdx(idx);
                   }}
                   className={`flex flex-col items-center gap-1 px-1 transition ${
-                    isActive ? "opacity-100" : "opacity-40 hover:opacity-80"
+                    isActive ? "opacity-100" : "opacity-35 hover:opacity-75"
                   }`}
                 >
-                  <span className="text-[10px] font-mono text-[#F4EFE6]">
+                  <span className="text-[10px] tracking-[0.14em] text-[#F4EFE6] font-[family-name:var(--font-sans-lux)]">
                     {String(idx + 1).padStart(2, "0")}
                   </span>
                   <span
-                    className={`h-[2px] rounded-full transition-all duration-300 ${
-                      isActive ? "w-7 bg-[#C9A96E]" : "w-3 bg-white/30"
+                    className={`h-px transition-all duration-300 ${
+                      isActive ? "w-8 bg-[#C9A96E]" : "w-3 bg-white/30"
                     }`}
                   />
                 </button>
@@ -345,19 +366,19 @@ export default function LookbookCarousel({
           </div>
         )}
 
-        {/* Shop the Look Button */}
+        {/* Sharp Architectural Shop the Look Button */}
         {activeProducts.length > 0 && (
           <button
             type="button"
             onClick={() => setShopLookOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#0B0B0D] border border-[#C9A96E]/55 text-[#C9A96E] text-xs font-bold hover:bg-[#C9A96E] hover:text-[#0B0B0D] transition"
+            className="inline-flex items-center gap-2 px-5 py-2 rounded-[2px] bg-transparent border border-[#C9A96E]/55 text-[#C9A96E] text-[10px] sm:text-[11px] uppercase tracking-[0.24em] hover:bg-[#C9A96E] hover:text-[#070709] transition font-[family-name:var(--font-sans-lux)]"
           >
             <span>{shopLookText}</span>
-            <span className="opacity-75">({activeProducts.length})</span>
+            <span className="opacity-70">({activeProducts.length})</span>
           </button>
         )}
 
-        {/* Circular Garment Thumbnail Chips (matching mockup) */}
+        {/* Clean Framed Garment Thumbnail Chips */}
         {activeProducts.length > 0 && (
           <div className="flex items-center justify-center gap-2 overflow-x-auto no-scrollbar max-w-full pt-0.5 pb-1">
             {activeProducts.map(({ product }) => (
@@ -366,7 +387,7 @@ export default function LookbookCarousel({
                 type="button"
                 onClick={() => onOpenProduct(product)}
                 title={product.name}
-                className="shrink-0 w-11 h-11 sm:w-12 sm:h-12 rounded-full overflow-hidden bg-[#F4EFE6]/95 border-2 border-white/15 hover:border-[#C9A96E] hover:scale-105 transition shadow-md"
+                className="shrink-0 w-11 h-12 rounded-[2px] overflow-hidden bg-[#121216] border border-white/15 hover:border-[#C9A96E] transition"
               >
                 {product.images?.[0] ? (
                   <img
@@ -386,27 +407,27 @@ export default function LookbookCarousel({
       {/* Shop the Look Modal */}
       {shopLookOpen && activeProducts.length > 0 && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4"
           onClick={() => setShopLookOpen(false)}
         >
           <div
             dir={isRtl ? "rtl" : "ltr"}
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-[#111114] border border-[#C9A96E]/35 shadow-2xl overflow-hidden max-h-[85vh] flex flex-col"
+            className="w-full sm:max-w-lg rounded-t-[2px] sm:rounded-[2px] bg-[#0B0B0E] border border-[#C9A96E]/35 shadow-2xl overflow-hidden max-h-[85vh] flex flex-col"
           >
-            <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+            <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between">
               <div>
-                <div className="text-[10px] uppercase tracking-[0.22em] text-[#C9A96E]">
+                <div className="text-[10px] uppercase tracking-[0.28em] text-[#C9A96E]">
                   {eyebrowText}
                 </div>
-                <h3 className="text-base font-serif text-[#F4EFE6] mt-0.5" dir="auto">
-                  {activeLook.title}
+                <h3 className="text-lg font-light font-[family-name:var(--font-serif-lux)] text-[#F4EFE6] mt-0.5" dir="auto">
+                  {cleanLookTitle(activeLook.title)}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShopLookOpen(false)}
-                className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 text-[#F4EFE6]/80 flex items-center justify-center text-sm"
+                className="w-8 h-8 rounded-[2px] bg-white/5 hover:bg-white/15 text-[#F4EFE6]/80 flex items-center justify-center text-xs"
               >
                 ✕
               </button>
@@ -421,38 +442,38 @@ export default function LookbookCarousel({
                     setShopLookOpen(false);
                     onOpenProduct(product);
                   }}
-                  className="w-full flex items-center gap-3 p-2.5 rounded-2xl bg-[#17171B] border border-white/10 hover:border-[#C9A96E]/55 transition text-start"
+                  className="w-full flex items-center gap-3 p-2.5 rounded-[2px] bg-[#121216] border border-white/10 hover:border-[#C9A96E]/55 transition text-start"
                 >
                   {product.images?.[0] ? (
                     <img
                       src={product.images[0]}
                       alt={product.name}
-                      className="w-16 h-20 rounded-xl object-cover shrink-0 border border-white/10"
+                      className="w-16 h-20 rounded-[1px] object-cover shrink-0 border border-white/10"
                     />
                   ) : (
-                    <div className="w-16 h-20 rounded-xl bg-white/5 shrink-0" />
+                    <div className="w-16 h-20 bg-white/5 shrink-0" />
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="text-[10px] uppercase tracking-wider text-[#C9A96E]/80">
+                    <div className="text-[9px] uppercase tracking-[0.22em] text-[#C9A96E]/80">
                       {pin.category || product.category}
                     </div>
-                    <div className="text-sm font-bold text-[#F4EFE6] truncate mt-0.5" dir="auto">
+                    <div className="text-sm font-medium text-[#F4EFE6] truncate mt-0.5" dir="auto">
                       {product.name}
                     </div>
-                    <div className="text-xs font-semibold text-[#C9A96E] mt-1">
+                    <div className="text-xs text-[#C9A96E] mt-1 font-[family-name:var(--font-sans-lux)]">
                       {formatMoney(product.price, product.id)}
                     </div>
                   </div>
-                  <span className="shrink-0 px-3 py-1.5 rounded-full bg-[#C9A96E] text-[#0B0B0D] text-[11px] font-bold">
-                    {labels?.viewPiece || (isRtl ? "طلب / عرض" : "Order")}
+                  <span className="shrink-0 px-3 py-1.5 rounded-[2px] border border-[#C9A96E] text-[#C9A96E] text-[10px] uppercase tracking-[0.18em]">
+                    {labels?.viewPiece || (isRtl ? "عرض" : "VIEW")}
                   </span>
                 </button>
               ))}
             </div>
 
-            <div className="px-5 py-4 border-t border-white/10 bg-[#0D0D10] flex items-center justify-between">
-              <span className="text-xs text-[#F4EFE6]/65">{totalText}</span>
-              <span className="text-base font-bold text-[#C9A96E]">
+            <div className="px-6 py-4 border-t border-white/10 bg-[#070709] flex items-center justify-between">
+              <span className="text-[11px] uppercase tracking-[0.2em] text-[#F4EFE6]/60">{totalText}</span>
+              <span className="text-base font-medium text-[#C9A96E] font-[family-name:var(--font-sans-lux)]">
                 {formatMoney(totalLookPrice)}
               </span>
             </div>
